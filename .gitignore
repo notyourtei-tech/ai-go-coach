@@ -36,6 +36,30 @@ yarn-error.log*
 # vercel
 .vercel
 
+# KataGo engine & model (large binary files)
+/katago/*.exe
+/katago/*.dll
+/katago/*.bin
+/katago/*.zip
+/katago/*.gz
+/katago/gtp_logs/
+/katago/*.log
+/katago/test-*.js
+/katago/test_*.txt
+/katago/opencl_tuner/
+/katago/cpp/
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# misc dev logs / scratch
+dev*.log
+dev*.err
+dbpush.log
+gen.log
+scripts/*.txt
+
+# accidentally-vendored JDK / toolchains (must NOT live in source tree)
+oracleJdk-26/
+**/oracleJdk-26/

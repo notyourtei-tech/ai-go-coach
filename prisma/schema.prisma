@@ -1,0 +1,190 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// 用户表
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  passwordHash  String
+  avatar        String?
+  level         Int       @default(1) // 用户等级 1-10
+  totalGames    Int       @default(0)
+  winRate       Float     @default(0.5)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  games         Game[]
+  comments      Comment[]
+  progress      UserProgress[]
+  statistics    UserStatistics?
+  sessions      Session[]
+  
+  @@index([email])
+}
+
+// 会话表（不记明文 token，仅存 SHA-256 id）
+model Session {
+  id         String   @id // SHA-256 of the opaque session token
+  userId     String
+  userAgent  String?
+  ip         String?
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// 对局表
+model Game {
+  id          String   @id @default(cuid())
+  userId      String
+  opponent    String   @default("AI") // 对手(AI或其他用户)
+  boardSize   Int      @default(19)   // 9, 13, 19
+  komi        Float    @default(7.5)
+  rules       String   @default("chinese") // chinese, japanese
+  result      String?  // "B+R", "W+3.5", etc.
+  winner      String?  // "black", "white", "draw"
+  playerColor String?  // 玩家执子颜色: "black" | "white" (PvE); null 表示双人/未知
+  aiDifficulty String?  // PvE 对手 AI 难度（段位体系依据），如 "5k" | "3d"
+  sgfContent  String?  // 原始SGF文件内容
+  duration    Int?     // 对局时长(秒)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  moves       Move[]
+  analyses    Analysis[]
+  comments    Comment[]
+  
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// 落子记录表
+model Move {
+  id          String   @id @default(cuid())
+  gameId      String
+  moveNumber  Int      // 第几手
+  x           Int      // 横坐标 0-18
+  y           Int      // 纵坐标 0-18
+  color       String   // "black" or "white"
+  winrate     Float?   // 该手后的胜率
+  scoreLead   Float?   // 领先分数
+  timestamp   DateTime @default(now())
+  
+  game        Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  
+  @@unique([gameId, moveNumber])
+  @@index([gameId])
+}
+
+// AI分析表
+model Analysis {
+  id              String   @id @default(cuid())
+  gameId          String
+  moveNumber      Int?     // null表示全局分析
+  winrate         Float?   // 当前胜率
+  prevWinrate     Float?   // 上一手胜率
+  winrateChange   Float?   // 胜率变化
+  scoreLead       Float?   // 形势判断
+  recommendation  String?  // AI推荐着法 "Q16"
+  topMoves        Json?    // Top 5候选点 [{move: "Q16", winrate: 0.65}, ...]
+  explanation     String?  // 自然语言解释
+  isMistake       Boolean  @default(false)
+  mistakeSeverity String?  // "critical", "moderate", "minor"
+  pvLine          String?  // 主变线变化图
+  source          String   @default("heuristic") // "heuristic" | "neural"(真实神经网络)
+  analyzedAt      DateTime @default(now())
+  
+  game            Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  
+  @@index([gameId])
+  @@index([isMistake])
+}
+
+// 评论表
+model Comment {
+  id        String   @id @default(cuid())
+  userId    String
+  gameId    String
+  content   String
+  createdAt DateTime @default(now())
+  
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  game      Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  
+  @@index([gameId])
+}
+
+// 练习题表
+model Problem {
+  id            String   @id @default(cuid())
+  type          String   // "life_death", "tesuji", "endgame", "opening"
+  difficulty    Int      // 1-5
+  boardSize     Int      @default(19)
+  boardState    String   // SGF格式或JSON
+  question      String   // 题目描述
+  correctMoves  Json     // 正确答案序列
+  variations    Json?    // 变化图
+  hints         Json     // 提示数组
+  explanation   String   // 解答说明
+  aiTip         String?  // AI 教练建议
+  tags          Json?    // 标签数组（SQLite 不支持标量列表，用 Json 存储 string[]）
+  source        String   @default("database") // "database" or "ai_generated"
+  usageCount    Int      @default(0)
+  solveRate     Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  
+  progress      UserProgress[]
+  
+  @@index([type])
+  @@index([difficulty])
+  @@index([tags])
+}
+
+// 用户做题进度
+model UserProgress {
+  id         String   @id @default(cuid())
+  userId     String
+  problemId  String
+  status     String   @default("unsolved") // "unsolved", "solving", "solved"
+  attempts   Int      @default(0)
+  solvedAt   DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  problem    Problem  @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  
+  @@unique([userId, problemId])
+  @@index([userId])
+}
+
+// 用户统计表
+model UserStatistics {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  totalGames      Int      @default(0)
+  wins            Int      @default(0)
+  losses          Int      @default(0)
+  draws           Int      @default(0)
+  avgGameDuration Int?     // 平均对局时长(秒)
+  favoriteOpening String?  // 常用布局
+  weakAreas       Json?    // 弱点分析结果
+  strongAreas     Json?    // 优势领域
+  learningPlan    Json?    // 学习计划
+  lastAnalyzedAt  DateTime?
+  updatedAt       DateTime @updatedAt
+  
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}

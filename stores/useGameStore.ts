@@ -1,0 +1,592 @@
+import { create } from 'zustand'
+import { GoRules } from '@/lib/game/rules'
+import { GoAI } from '@/lib/game/ai'
+import { MCTSGoAI, HeuristicAI } from '@/lib/game/mcts-ai'
+import { GameState, Move, Player, CellValue, Point, GameMode } from '@/types/game'
+import { analyzeGame, GameAnalysisResult } from '@/lib/game/game-analyzer'
+import { generateProblems, PracticeProblem } from '@/lib/game/problem-generator'
+import { PlayerStyle, StyleBasedAI } from '@/lib/game/player-styles'
+import { playAIThinking, playPass, playGameOver, loadSoundSettings, setSoundEnabled, setSoundVolume } from '@/lib/audio'
+import { DEFAULT_BOARD_THEME } from '@/lib/game/board-themes'
+
+export type AIDifficulty = 
+  | '18k' | '17k' | '16k' | '15k' | '14k' | '13k' | '12k' | '11k' | '10k'
+  | '9k' | '8k' | '7k' | '6k' | '5k' | '4k' | '3k' | '2k' | '1k'
+  | '1d' | '2d' | '3d' | '4d' | '5d' | '6d' | '7d' | '8d' | '9d'
+
+interface GameStore extends GameState {
+  boardSnapshots: CellValue[][][]
+  aiTimerId: ReturnType<typeof setTimeout> | null
+  gameAnalysis: GameAnalysisResult | null
+  practiceProblems: PracticeProblem[]
+  showDiagnosis: boolean
+  selectedPlayerStyle: PlayerStyle | null
+  aiDifficulty: AIDifficulty
+  /** 落子引擎：'builtin' = 内置启发式/MCTS（瞬时、稳定）；'katago' = KataGo 神经网络（强但 CPU 较慢） */
+  aiEngine: 'builtin' | 'katago'
+  /** 神经网络强度：'fast' = 小模型（CPU 友好）；'strong' = 大模型 */
+  aiStrength: 'fast' | 'strong'
+  boardTheme: string
+  soundEnabled: boolean
+  soundVolume: number
+  // Actions
+  initializeGame: (
+    boardSize: number,
+    komi: number,
+    rules: 'chinese' | 'japanese',
+    mode?: GameMode,
+    handicap?: { x: number; y: number; color: 'black' | 'white' }[],
+  ) => void
+  placeStone: (x: number, y: number) => boolean
+  undo: () => boolean
+  pass: () => void
+  resetGame: () => void
+  setCurrentPlayer: (player: Player) => void
+  triggerAI: () => void
+  calculateScore: () => { black: number; white: number; winner: Player | 'draw' }
+  analyzeCurrentGame: (playerColor: Player) => void
+  setShowDiagnosis: (show: boolean) => void
+  setPlayerStyle: (style: PlayerStyle | null) => void
+  setAIDifficulty: (difficulty: AIDifficulty) => void
+  setAIEngine: (engine: 'builtin' | 'katago') => void
+  setAIStrength: (strength: 'fast' | 'strong') => void
+  setBoardTheme: (theme: string) => void
+  setSoundEnabled: (enabled: boolean) => void
+  setSoundVolume: (vol: number) => void
+}
+
+const createInitialBoard = (size: number): CellValue[][] => {
+  return Array(size).fill(null).map(() => Array(size).fill(0))
+}
+
+const loadBoardTheme = (): string => {
+  if (typeof window === 'undefined') return DEFAULT_BOARD_THEME
+  try {
+    const saved = window.localStorage.getItem('board-theme')
+    return saved || DEFAULT_BOARD_THEME
+  } catch {
+    return DEFAULT_BOARD_THEME
+  }
+}
+
+const deepCopyBoard = (board: CellValue[][]): CellValue[][] => {
+  return board.map(row => [...row])
+}
+
+function chineseScore(board: CellValue[][], komi: number): { black: number; white: number } {
+  const size = board.length
+  const territory = Array(size).fill(null).map(() => Array(size).fill(0))
+  const visited = Array(size).fill(null).map(() => Array(size).fill(false))
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (board[y][x] === 0 && !visited[y][x]) {
+        const queue: [number, number][] = [[x, y]]
+        visited[y][x] = true
+        const region: [number, number][] = [[x, y]]
+        let owner: 0 | 1 | 2 = 0
+
+        while (queue.length > 0) {
+          const [cx, cy] = queue.shift()!
+          for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+            const nx = cx + dx
+            const ny = cy + dy
+            if (nx < 0 || nx >= size || ny < 0 || ny >= size) continue
+            if (board[ny][nx] !== 0) {
+              if (owner === 0) owner = board[ny][nx] as 1 | 2
+              else if (owner !== board[ny][nx]) owner = 0
+            } else if (!visited[ny][nx]) {
+              visited[ny][nx] = true
+              queue.push([nx, ny])
+              region.push([nx, ny])
+            }
+          }
+        }
+
+        if (owner !== 0) {
+          for (const [rx, ry] of region) territory[ry][rx] = owner
+        }
+      }
+    }
+  }
+
+  let blackScore = 0, whiteScore = 0
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (board[y][x] === 1 || territory[y][x] === 1) blackScore++
+      if (board[y][x] === 2 || territory[y][x] === 2) whiteScore++
+    }
+  }
+
+  whiteScore += komi
+  return { black: blackScore, white: whiteScore }
+}
+
+function japaneseScore(
+  board: CellValue[][], komi: number,
+  capturedStones: { black: number; white: number }
+): { black: number; white: number } {
+  const size = board.length
+  const territory = Array(size).fill(null).map(() => Array(size).fill(0))
+  const visited = Array(size).fill(null).map(() => Array(size).fill(false))
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (board[y][x] === 0 && !visited[y][x]) {
+        const queue: [number, number][] = [[x, y]]
+        visited[y][x] = true
+        const region: [number, number][] = [[x, y]]
+        let owner: 0 | 1 | 2 = 0
+
+        while (queue.length > 0) {
+          const [cx, cy] = queue.shift()!
+          for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+            const nx = cx + dx
+            const ny = cy + dy
+            if (nx < 0 || nx >= size || ny < 0 || ny >= size) continue
+            if (board[ny][nx] !== 0) {
+              if (owner === 0) owner = board[ny][nx] as 1 | 2
+              else if (owner !== board[ny][nx]) owner = 0
+            } else if (!visited[ny][nx]) {
+              visited[ny][nx] = true
+              queue.push([nx, ny])
+              region.push([nx, ny])
+            }
+          }
+        }
+
+        if (owner !== 0) {
+          for (const [rx, ry] of region) territory[ry][rx] = owner
+        }
+      }
+    }
+  }
+
+  let blackTerritory = 0, whiteTerritory = 0
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (territory[y][x] === 1) blackTerritory++
+      if (territory[y][x] === 2) whiteTerritory++
+    }
+  }
+
+  const blackScore = blackTerritory + capturedStones.black - capturedStones.white
+  const whiteScore = whiteTerritory + capturedStones.white - capturedStones.black + komi
+
+  return { black: blackScore, white: whiteScore }
+}
+
+function scoreForRules(
+  rules: 'chinese' | 'japanese', board: CellValue[][], komi: number,
+  capturedStones: { black: number; white: number }
+): { black: number; white: number } {
+  return rules === 'japanese'
+    ? japaneseScore(board, komi, capturedStones)
+    : chineseScore(board, komi)
+}
+
+function isAITurn(state: GameState): boolean {
+  if (state.gameMode === 'pvp') return false
+  if (state.gameMode === 'pve-black' && state.currentPlayer === 'white') return true
+  if (state.gameMode === 'pve-white' && state.currentPlayer === 'black') return true
+  return false
+}
+
+export const useGameStore = create<GameStore>((set, get) => ({
+  board: createInitialBoard(19),
+  currentPlayer: 'black',
+  moveHistory: [],
+  capturedStones: { black: 0, white: 0 },
+  koPoint: null,
+  boardSize: 19,
+  komi: 7.5,
+  rules: 'chinese',
+  gameMode: 'pve-black',
+  gameStatus: 'idle',
+  consecutivePasses: 0,
+  blackScore: 0,
+  whiteScore: 0,
+  winner: null,
+  aiThinking: false,
+  boardSnapshots: [],
+  aiTimerId: null,
+  gameAnalysis: null,
+  practiceProblems: [],
+  showDiagnosis: false,
+  selectedPlayerStyle: null,
+  aiDifficulty: '5k',
+  aiEngine: 'builtin',
+  aiStrength: 'fast',
+  boardTheme: loadBoardTheme(),
+  soundEnabled: (() => { loadSoundSettings(); return true })(),
+  soundVolume: 0.5,
+
+  initializeGame: (boardSize, komi, rules, mode = 'pve-black', handicap) => {
+    const initialBoard = createInitialBoard(boardSize)
+    // Place handicap stones directly on the board (no turn alternation).
+    if (handicap && handicap.length > 0) {
+      for (const h of handicap) {
+        if (h.x >= 0 && h.x < boardSize && h.y >= 0 && h.y < boardSize) {
+          initialBoard[h.y][h.x] = h.color === 'black' ? 1 : 2
+        }
+      }
+    }
+    const firstPlayer: Player = handicap && handicap.length > 0
+      ? (handicap[0].color === 'black' ? 'white' : 'black')
+      : 'black'
+    set({
+      board: deepCopyBoard(initialBoard),
+      currentPlayer: firstPlayer,
+      moveHistory: [],
+      capturedStones: { black: 0, white: 0 },
+      koPoint: null,
+      boardSize, komi, rules,
+      gameMode: mode,
+      gameStatus: 'playing',
+      consecutivePasses: 0,
+      blackScore: 0,
+      whiteScore: 0,
+      winner: null,
+      aiThinking: false,
+      boardSnapshots: [deepCopyBoard(initialBoard)],
+      aiTimerId: null,
+    })
+
+    // Trigger the AI if it is the side to move first (covers pve-white and
+    // the case where a black handicap makes white move first in pve-black).
+    const aiStarts = (mode === 'pve-black' && firstPlayer === 'white') ||
+      (mode === 'pve-white' && firstPlayer === 'black')
+    if (aiStarts) {
+      setTimeout(() => get().triggerAI(), 10)
+    }
+  },
+
+  placeStone: (x, y) => {
+    const state = get()
+    if (state.gameStatus !== 'playing') return false
+    if (state.aiThinking) return false
+
+    const { board, currentPlayer, capturedStones, koPoint, boardSize } = state
+
+    const rulesEngine = new GoRules(boardSize)
+    rulesEngine.restoreBoard(deepCopyBoard(board), koPoint)
+
+    if (!rulesEngine.isValidMove(x, y, currentPlayer)) return false
+
+    const result = rulesEngine.placeStone(x, y, currentPlayer)
+
+    const newCapturedStones = { ...capturedStones }
+    if (currentPlayer === 'black') {
+      newCapturedStones.black += result.captured.length
+    } else {
+      newCapturedStones.white += result.captured.length
+    }
+
+    const newMove: Move = { x, y, color: currentPlayer, timestamp: Date.now() }
+    const nextPlayer: Player = currentPlayer === 'black' ? 'white' : 'black'
+    const newBoard = rulesEngine.getBoard()
+
+    set({
+      board: newBoard,
+      currentPlayer: nextPlayer,
+      moveHistory: [...state.moveHistory, newMove],
+      capturedStones: newCapturedStones,
+      koPoint: result.koPoint,
+      consecutivePasses: 0,
+      boardSnapshots: [...state.boardSnapshots, deepCopyBoard(newBoard)],
+    })
+
+    const newState = get()
+    if (newState.gameMode !== 'pvp' && isAITurn(newState)) {
+      setTimeout(() => get().triggerAI(), 10)
+    }
+
+    return true
+  },
+
+  undo: () => {
+    const state = get()
+    const { moveHistory, boardSize, gameMode, boardSnapshots } = state
+
+    if (moveHistory.length === 0 || state.gameStatus !== 'playing') return false
+    if (state.aiThinking) return false
+
+    let undoCount = 1
+    if (gameMode !== 'pvp' && moveHistory.length >= 2) undoCount = 2
+
+    const newHistory = moveHistory.slice(0, -undoCount)
+    const targetIndex = newHistory.length
+    const targetBoard = boardSnapshots[targetIndex] || createInitialBoard(boardSize)
+
+    let capturedBlack = 0, capturedWhite = 0
+    let lastKoPoint: Point | null = null
+    const replayEngine = new GoRules(boardSize)
+    replayEngine.loadState(createInitialBoard(boardSize))
+    for (const move of newHistory) {
+      const result = replayEngine.placeStone(move.x, move.y, move.color)
+      if (move.color === 'black') capturedBlack += result.captured.length
+      else capturedWhite += result.captured.length
+      lastKoPoint = result.koPoint
+    }
+
+    const lastPlayer = newHistory.length > 0
+      ? (newHistory[newHistory.length - 1].color === 'black' ? 'white' : 'black')
+      : 'black'
+
+    set({
+      board: deepCopyBoard(targetBoard),
+      currentPlayer: lastPlayer,
+      moveHistory: newHistory,
+      capturedStones: { black: capturedBlack, white: capturedWhite },
+      koPoint: lastKoPoint,
+      consecutivePasses: 0,
+      boardSnapshots: boardSnapshots.slice(0, targetIndex + 1),
+    })
+
+    return true
+  },
+
+  pass: () => {
+    const state = get()
+    if (state.gameStatus !== 'playing') return
+    if (state.aiThinking) return
+
+    playPass()
+
+    const newConsecutivePasses = state.consecutivePasses + 1
+    const nextPlayer: Player = state.currentPlayer === 'black' ? 'white' : 'black'
+
+    const passMove: Move = { x: -1, y: -1, color: state.currentPlayer, timestamp: Date.now() }
+
+    if (newConsecutivePasses >= 2) {
+      const scores = scoreForRules(state.rules, state.board, state.komi, state.capturedStones)
+      const winner = scores.black > scores.white ? 'black'
+        : scores.white > scores.black ? 'white'
+        : 'draw'
+
+      set({
+        currentPlayer: nextPlayer,
+        moveHistory: [...state.moveHistory, passMove],
+        consecutivePasses: newConsecutivePasses,
+        gameStatus: 'ended',
+        blackScore: scores.black,
+        whiteScore: scores.white,
+        winner,
+        boardSnapshots: [...state.boardSnapshots, deepCopyBoard(state.board)],
+      })
+
+      // Play game over sound
+      if (state.gameMode !== 'pvp') {
+        const playerColor = state.gameMode === 'pve-black' ? 'black' : 'white'
+        const playerWon = winner === playerColor
+        const isDraw = winner === 'draw'
+        playGameOver(playerWon ? 'player' : isDraw ? 'draw' : 'ai')
+      }
+      return
+    }
+
+    set({
+      currentPlayer: nextPlayer,
+      moveHistory: [...state.moveHistory, passMove],
+      consecutivePasses: newConsecutivePasses,
+      boardSnapshots: [...state.boardSnapshots, deepCopyBoard(state.board)],
+    })
+
+    if (state.gameMode !== 'pvp' && isAITurn({ ...state, currentPlayer: nextPlayer })) {
+      setTimeout(() => get().triggerAI(), 10)
+    }
+  },
+
+  resetGame: () => {
+    const timerId = get().aiTimerId
+    if (timerId) clearTimeout(timerId)
+
+    set({
+      board: createInitialBoard(get().boardSize),
+      currentPlayer: 'black',
+      moveHistory: [],
+      capturedStones: { black: 0, white: 0 },
+      koPoint: null,
+      gameStatus: 'idle',
+      consecutivePasses: 0,
+      blackScore: 0,
+      whiteScore: 0,
+      winner: null,
+      aiThinking: false,
+      boardSnapshots: [],
+      aiTimerId: null,
+      gameAnalysis: null,
+      practiceProblems: [],
+      showDiagnosis: false,
+    })
+  },
+
+  setCurrentPlayer: (player) => set({ currentPlayer: player }),
+
+  triggerAI: () => {
+    const state = get()
+    if (state.gameStatus !== 'playing') return
+    if (!isAITurn(state)) return
+    if (state.aiThinking) return
+
+    set({ aiThinking: true })
+    playAIThinking()
+
+    // The move computation is near-instant for heuristic, but MCTS/KataGo need more time.
+    const delayForDifficulty: Record<AIDifficulty, number> = {
+      '18k': 80, '17k': 90, '16k': 100, '15k': 110, '14k': 120,
+      '13k': 130, '12k': 140, '11k': 150, '10k': 160,
+      '9k': 180, '8k': 200, '7k': 220, '6k': 240, '5k': 260,
+      '4k': 300, '3k': 340, '2k': 380, '1k': 420,
+      '1d': 600, '2d': 700, '3d': 800, '4d': 1200, '5d': 1500,
+      '6d': 2000, '7d': 2500, '8d': 3000, '9d': 3500,
+    }
+    const thinkDelay = delayForDifficulty[state.aiDifficulty] ?? 200
+
+    const timerId = setTimeout(async () => {
+      const currentState = get()
+      if (currentState.gameStatus !== 'playing') {
+        set({ aiThinking: false, aiTimerId: null })
+        return
+      }
+
+      let move: Point | null = null
+
+      if (currentState.selectedPlayerStyle) {
+        // Style-based AI (for player styles, still use heuristic but scaled)
+        const styleAI = new StyleBasedAI(currentState.boardSize, currentState.selectedPlayerStyle.style)
+        move = styleAI.pickMove(currentState.board, currentState.currentPlayer, currentState.koPoint)
+      } else {
+        // Difficulty-based AI selection
+        const difficulty = currentState.aiDifficulty
+        const kMatch = difficulty.match(/^(\d+)k$/)
+        const dMatch = difficulty.match(/^(\d+)d$/)
+        const kyu = kMatch ? parseInt(kMatch[1]) : null
+        const dan = dMatch ? parseInt(dMatch[1]) : null
+
+        if (kyu !== null) {
+          // Kyu: heuristic AI with controlled randomness (weaker = more random)
+          const randomness = Math.max(0.05, kyu / 20)
+          const ai = new HeuristicAI(currentState.boardSize, randomness)
+          move = ai.pickMove(currentState.board, currentState.currentPlayer, currentState.koPoint)
+        } else if (dan !== null) {
+          // Dan: use KataGo neural engine only when explicitly selected
+          // (CPU-only box: neural search is slow, so default is MCTS for snappy play).
+          if (currentState.aiEngine === 'katago') {
+            try {
+              const moves = currentState.moveHistory.map(m => ({
+                x: m.x, y: m.y, color: m.color as 'black' | 'white'
+              }))
+              const response = await fetch('/api/ai/move', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  moves,
+                  boardSize: currentState.boardSize,
+                  komi: currentState.komi,
+                  color: currentState.currentPlayer,
+                  engine: 'katago',
+                  strength: currentState.aiStrength,
+                  maxVisits: currentState.aiStrength === 'strong' ? 80 : undefined
+                })
+              })
+              if (response.ok) {
+                const data = await response.json()
+                if (data.move === 'pass') {
+                  move = null
+                } else if (data.move && typeof data.move.x === 'number') {
+                  move = { x: data.move.x, y: data.move.y }
+                }
+              }
+            } catch (e) {
+              console.warn('KataGo backend unavailable, falling back to MCTS:', e)
+            }
+          }
+
+          // Fallback to MCTS (or default for builtin engine / lower dan)
+          if (!move) {
+            const simulations = dan <= 3 ? 40 : dan <= 5 ? 100 : 200
+            const candidates = dan <= 3 ? 30 : dan <= 5 ? 40 : 50
+            const ai = new MCTSGoAI(currentState.boardSize, simulations, candidates)
+            move = ai.pickMove(currentState.board, currentState.currentPlayer, currentState.koPoint)
+          }
+        } else {
+          // Fallback to basic heuristic
+          const ai = new GoAI(currentState.boardSize)
+          move = ai.pickMove(currentState.board, currentState.currentPlayer, currentState.koPoint)
+        }
+      }
+
+      // Release the guard synchronously before applying the move
+      set({ aiThinking: false })
+
+      if (move === null) {
+        get().pass()
+      } else {
+        get().placeStone(move.x, move.y)
+      }
+
+      set({ aiTimerId: null })
+    }, thinkDelay)
+
+    set({ aiTimerId: timerId })
+  },
+
+  calculateScore: () => {
+    const state = get()
+    const scores = scoreForRules(state.rules, state.board, state.komi, state.capturedStones)
+    const winner = scores.black > scores.white ? 'black'
+      : scores.white > scores.black ? 'white'
+      : 'draw'
+    return { ...scores, winner }
+  },
+
+  analyzeCurrentGame: (playerColor: Player) => {
+    const state = get()
+    const playerMoves = state.moveHistory.filter(m => m.color === playerColor)
+
+    if (playerMoves.length < 5) {
+      set({
+        gameAnalysis: {
+          weaknesses: [],
+          strengths: ['对局手数较少，无法进行深入分析'],
+          overallGrade: 'N/A',
+          summary: '对局手数较少，建议下一盘更完整的棋再来分析。',
+          recommendedFocus: ['opening', 'capture']
+        },
+        practiceProblems: generateProblems([], 3),
+        showDiagnosis: true,
+      })
+      return
+    }
+
+    const analysis = analyzeGame(state.moveHistory, state.boardSize, playerColor)
+    const problems = generateProblems(analysis.weaknesses, 3)
+
+    set({
+      gameAnalysis: analysis,
+      practiceProblems: problems,
+      showDiagnosis: true,
+    })
+  },
+
+  setShowDiagnosis: (show) => set({ showDiagnosis: show }),
+  setPlayerStyle: (style) => set({ selectedPlayerStyle: style }),
+  setAIDifficulty: (difficulty) => set({ aiDifficulty: difficulty }),
+  setAIEngine: (engine) => set({ aiEngine: engine }),
+  setAIStrength: (strength) => set({ aiStrength: strength }),
+  setBoardTheme: (theme) => {
+    if (typeof window !== 'undefined') {
+      try { window.localStorage.setItem('board-theme', theme) } catch { /* ignore */ }
+    }
+    set({ boardTheme: theme })
+  },
+  setSoundEnabled: (enabled) => {
+    setSoundEnabled(enabled)
+    set({ soundEnabled: enabled })
+  },
+  setSoundVolume: (vol) => {
+    setSoundVolume(vol)
+    set({ soundVolume: vol })
+  },
+}))

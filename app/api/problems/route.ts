@@ -1,4 +1,3 @@
-import { NextResponse } from 'next/server'
 import type { Problem } from '@prisma/client'
 import { getPrisma } from '@/lib/prisma'
 import {
@@ -9,6 +8,7 @@ import {
 } from '@/lib/game/curated-problems'
 import type { PracticeProblem } from '@/lib/game/problem-generator'
 import type { CellValue, Point } from '@/types/game'
+import { enforceRateLimit, apiJson } from '@/lib/security/api'
 
 const CATEGORY_LABELS: Record<string, string> = {
   life_death: '死活题',
@@ -79,6 +79,11 @@ function mapCurated(p: CuratedProblem): PracticeProblem {
 }
 
 export async function GET(request: Request) {
+  // Rate limit: 120 problem fetches per IP per minute.
+  const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local'
+  const limited = enforceRateLimit(`problems:${ip}`, 120, 60 * 1000)
+  if (limited) return limited
+
   const { searchParams } = new URL(request.url)
   const count = clampInt(searchParams.get('count'), 1, 50, 10)
   const type = searchParams.get('type')
@@ -97,14 +102,14 @@ export async function GET(request: Request) {
       take: count,
     })
     if (rows.length > 0) {
-      return NextResponse.json(rows.map(mapDbProblem))
+      return apiJson(rows.map(mapDbProblem))
     }
     // 数据库为空（尚未 seed）→ 回退到内置真实经典题
-    return NextResponse.json(getCuratedProblems({ type: type ?? undefined, difficulty: diff || undefined, count }).map(mapCurated))
+    return apiJson(getCuratedProblems({ type: type ?? undefined, difficulty: diff || undefined, count }).map(mapCurated))
   } catch (error) {
     // 数据库不可达（如本地未运行 Postgres）→ 用同一份真实题兜底，保证练习可用
     console.warn('[api/problems] 数据库不可达，回退到内置真实习题:', (error as Error).message)
-    return NextResponse.json(getCuratedProblems({ type: type ?? undefined, difficulty: diff || undefined, count }).map(mapCurated))
+    return apiJson(getCuratedProblems({ type: type ?? undefined, difficulty: diff || undefined, count }).map(mapCurated))
   }
 }
 

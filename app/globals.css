@@ -1,26 +1,370 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-background: hsl(40 30% 98%);
+  --color-foreground: hsl(30 20% 10%);
+  --color-card: hsl(40 30% 100%);
+  --color-card-foreground: hsl(30 20% 10%);
+  --color-popover: hsl(40 30% 100%);
+  --color-popover-foreground: hsl(30 20% 10%);
+  --color-primary: hsl(30 70% 35%);
+  --color-primary-foreground: hsl(40 30% 98%);
+  --color-secondary: hsl(40 25% 94%);
+  --color-secondary-foreground: hsl(30 20% 15%);
+  --color-muted: hsl(40 20% 94%);
+  --color-muted-foreground: hsl(30 22% 30%);
+  --color-accent: hsl(30 60% 92%);
+  --color-accent-foreground: hsl(30 20% 15%);
+  --color-destructive: hsl(0 70% 48%);
+  --color-destructive-foreground: hsl(0 0% 98%);
+  --color-border: hsl(30 15% 88%);
+  --color-input: hsl(30 15% 88%);
+  --color-ring: hsl(30 70% 35%);
+  --color-success: hsl(142 72% 40%);
+  --color-success-foreground: hsl(0 0% 98%);
+  --color-warning: hsl(38 92% 50%);
+  --color-warning-foreground: hsl(30 20% 10%);
+  --radius: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+
+  --animate-fade-in: fade-in 0.5s ease-out;
+  --animate-slide-up: slide-up 0.4s ease-out;
+  --animate-slide-down: slide-down 0.3s ease-out;
+  --animate-scale-in: scale-in 0.3s ease-out;
+  --animate-bounce-gentle: bounce-gentle 0.6s ease-out;
+  --animate-shimmer: shimmer 2s linear infinite;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* Respect users who prefer reduced motion: disable non-essential animations. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
+.dark {
+  --color-background: hsl(0 0% 7%);
+  --color-foreground: hsl(0 0% 96%);
+  --color-card: hsl(0 0% 13%);
+  --color-card-foreground: hsl(0 0% 96%);
+  --color-popover: hsl(0 0% 13%);
+  --color-popover-foreground: hsl(0 0% 96%);
+  --color-primary: hsl(35 90% 60%);
+  --color-primary-foreground: hsl(30 30% 10%);
+  --color-secondary: hsl(0 0% 20%);
+  --color-secondary-foreground: hsl(0 0% 96%);
+  --color-muted: hsl(0 0% 24%);
+  --color-muted-foreground: hsl(0 0% 90%);
+  --color-accent: hsl(0 0% 24%);
+  --color-accent-foreground: hsl(0 0% 96%);
+  --color-destructive: hsl(0 72% 52%);
+  --color-destructive-foreground: hsl(0 0% 98%);
+  --color-border: hsl(0 0% 34%);
+  --color-input: hsl(0 0% 34%);
+  --color-ring: hsl(35 90% 60%);
+  --color-success: hsl(142 70% 52%);
+  --color-success-foreground: hsl(0 0% 98%);
+  --color-warning: hsl(40 95% 58%);
+  --color-warning-foreground: hsl(30 30% 10%);
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slide-down {
+  from { opacity: 0; transform: translateY(-16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes scale-in {
+  from { opacity: 0; transform: scale(0.95); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes bounce-gentle {
+  0% { transform: scale(0.9); }
+  50% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+/* ===== Advanced UI System ===== */
+
+/* Glassmorphism card */
+.glass-card {
+  background: color-mix(in srgb, var(--color-card) 72%, transparent);
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  border: 1px solid color-mix(in srgb, var(--color-border) 60%, transparent);
+  box-shadow:
+    0 1px 0 0 color-mix(in srgb, #fff 40%, transparent) inset,
+    0 8px 32px -8px rgba(0, 0, 0, 0.12);
+}
+
+.dark .glass-card {
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.06) inset,
+    0 8px 32px -8px rgba(0, 0, 0, 0.5);
+}
+
+/* Premium gradient surface for hero / background accents */
+.glow-amber {
+  background:
+    radial-gradient(60% 60% at 50% 0%, rgba(245, 158, 11, 0.12), transparent 70%),
+    radial-gradient(40% 40% at 85% 15%, rgba(234, 88, 12, 0.10), transparent 70%);
+}
+
+/* Soft elevated panel */
+.panel-soft {
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  box-shadow: 0 4px 24px -12px rgba(0, 0, 0, 0.18);
+  border-radius: var(--radius-xl);
+}
+
+/* Animated gradient border */
+.gradient-ring {
+  position: relative;
+}
+.gradient-ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(135deg, rgba(245,158,11,0.6), rgba(234,88,12,0.2), rgba(245,158,11,0.6));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* Chip / pill */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  background: var(--color-muted);
+  color: var(--color-muted-foreground);
+}
+
+/* Hover lift */
+.hover-lift {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.hover-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.25);
+}
+
+/* Grade badge with gradient */
+.grade-badge {
+  background: linear-gradient(135deg, var(--gb-1), var(--gb-2));
+  color: #fff;
+  box-shadow: 0 6px 18px -6px var(--gb-shadow, rgba(0,0,0,0.3));
+  position: relative;
+  overflow: hidden;
+}
+.grade-badge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(120% 120% at 20% 0%, rgba(255,255,255,0.35), transparent 50%);
+}
+
+/* Progress bar */
+.progress-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--color-muted);
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, #f59e0b, #ea580c);
+  transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* New issue slide-in */
+@keyframes issue-in {
+  from { opacity: 0; transform: translateX(8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+.issue-in {
+  animation: issue-in 0.4s ease-out;
+}
+
+/* Pulse ring for AI thinking */
+@keyframes pulse-ring {
+  0% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.45); }
+  70% { box-shadow: 0 0 0 8px rgba(245, 158, 11, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+}
+.pulse-ring {
+  animation: pulse-ring 1.6s ease-out infinite;
+}
+
+/* Stone glow on board */
+@keyframes last-move-pulse {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 0.4; }
+}
+.last-move-pulse {
+  animation: last-move-pulse 1.4s ease-in-out infinite;
+}
+
+/* Clean white board frame */
+.board-frame {
+  background: #ffffff;
+  padding: 14px;
+  border-radius: 18px;
+  box-shadow:
+    0 4px 24px -8px rgba(0, 0, 0, 0.12),
+    0 1px 3px rgba(0, 0, 0, 0.08);
+  border: 1px solid #e5e7eb;
+  position: relative;
+}
+
+.dark .board-frame {
+  background: #1f1f1f;
+  border: 1px solid #333;
+  box-shadow:
+    0 4px 24px -8px rgba(0, 0, 0, 0.5),
+    0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+/* Mobile: tighter board frame to maximize board area */
+@media (max-width: 767px) {
+  .board-frame {
+    padding: 8px;
+    border-radius: 12px;
+  }
+}
+
+/* Shimmering text for hero */
+.shimmer-text {
+  background: linear-gradient(90deg, var(--color-primary) 0%, #f59e0b 30%, #ea580c 50%, #f59e0b 70%, var(--color-primary) 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer-text 5s linear infinite;
+}
+@keyframes shimmer-text {
+  to { background-position: 200% center; }
+}
+
+/* Loading dots already styled; add fade for panels */
+@keyframes panel-fade-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.panel-fade {
+  animation: panel-fade-in 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+* {
+  border-color: var(--color-border);
+}
+
+/* Stronger, clearly visible focus ring in dark mode for accessibility.
+   Addresses "光标点击之后看不清" — keyboard/mouse focus must be obvious. */
+:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+.dark :focus-visible {
+  outline-color: hsl(35 90% 62%);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px hsla(35, 90%, 60%, 0.25);
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--color-background);
+  color: var(--color-foreground);
+  font-feature-settings: "rlig" 1, "calt" 1;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--color-muted-foreground);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--color-foreground);
+}
+
+/* Board glow effect on hover */
+.board-glow {
+  transition: box-shadow 0.3s ease;
+}
+
+.board-glow:hover {
+  box-shadow: 0 0 30px rgba(0, 0, 0, 0.06), 0 0 60px rgba(0, 0, 0, 0.03);
+}
+
+.dark .board-glow:hover {
+  box-shadow: 0 0 30px rgba(255, 255, 255, 0.06), 0 0 60px rgba(255, 255, 255, 0.03);
+}
+
+/* Stone placement animation */
+@keyframes stone-place {
+  0% { transform: scale(0); opacity: 0; }
+  50% { transform: scale(1.1); }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* Shimmer loading */
+.shimmer-bg {
+  background: linear-gradient(
+    90deg,
+    var(--color-muted) 25%,
+    var(--color-secondary) 50%,
+    var(--color-muted) 75%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 2s linear infinite;
+}
+
+/* Page transition */
+.page-enter {
+  animation: fade-in 0.3s ease-out, slide-up 0.3s ease-out;
 }
