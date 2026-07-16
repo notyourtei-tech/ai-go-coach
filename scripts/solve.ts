@@ -9,11 +9,6 @@ function place(size: number, stones: [number, number, number][]): CellValue[][] 
   for (const [x, y, c] of stones) if (x>=0&&x<size&&y>=0&&y<size) b[y][x]=c as CellValue
   return b
 }
-function cap(b: CellValue[][], m: 'black'|'white') {
-  const size=b.length; const out:string[]=[]
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){if(b[y][x]!==0)continue;const r=new GoRules(size);r.loadState(b);if(!r.isValidMove(x,y,m))continue;const res=r.placeStone(x,y,m);if(res.captured.length>0)out.push(`(${x},${y})提${res.captured.length}`)}
-  return out
-}
 function eyes(b: CellValue[][], c: CellValue){const size=b.length;let n=0;for(let y=0;y<size;y++)for(let x=0;x<size;x++){if(b[y][x]!==0)continue;let ok=true;for(const[dx,dy]of[[1,0],[-1,0],[0,1],[0,-1]]as[number,number][]){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=size||ny>=size)continue;if(b[ny][nx]!==c){ok=false;break}}if(ok)n++}return n}
 
 // 平移已验证形到 (ox,oy)，验证仍正确

@@ -48,6 +48,16 @@
   }
 }
 
+/* Hide scrollbars on horizontally-scrollable rows (e.g. filter tabs on mobile)
+   while keeping them scrollable via touch/trackpad. */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
 .dark {
   --color-background: hsl(0 0% 7%);
   --color-foreground: hsl(0 0% 96%);
@@ -299,6 +309,44 @@
   outline-color: hsl(35 90% 62%);
   outline-offset: 2px;
   box-shadow: 0 0 0 4px hsla(35, 90%, 60%, 0.25);
+}
+
+/* ===== Autofill / dark-mode text visibility fix =====
+   1) Force EVERY text box (input/textarea/select) to use the theme's
+      foreground + background + border colors so text is always readable in
+      dark mode (covers raw inputs too, not just the styled <Input>).
+   2) Browsers paint their own (light) background on autofilled inputs but
+      keep the inherited light text color, so typed text becomes invisible in
+      dark mode until selected. Force the autofill text + background + caret
+      to follow the active theme. */
+input:not([type="range"]):not([type="color"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="submit"]):not([type="button"]),
+textarea,
+select {
+  color: var(--color-foreground);
+  background-color: var(--color-background);
+  border-color: var(--color-input);
+}
+
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active,
+textarea:-webkit-autofill,
+textarea:-webkit-autofill:hover,
+textarea:-webkit-autofill:focus,
+textarea:-webkit-autofill:active,
+select:-webkit-autofill,
+select:-webkit-autofill:hover,
+select:-webkit-autofill:focus,
+select:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--color-foreground) !important;
+  caret-color: var(--color-foreground) !important;
+  /* Paint the background with the theme color via inset shadow so the
+     autofill light-blue/white is fully covered. */
+  -webkit-box-shadow: 0 0 0 1000px var(--color-background) inset !important;
+  box-shadow: 0 0 0 1000px var(--color-background) inset !important;
+  /* Prevent the browser from flashing its default autofill background. */
+  transition: background-color 9999s ease-in-out 0s;
 }
 
 html {

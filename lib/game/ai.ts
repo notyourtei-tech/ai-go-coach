@@ -61,7 +61,6 @@ export class GoAI {
   private evaluateMove(rules: GoRules, x: number, y: number, color: Player, currentBoard: CellValue[][]): number {
     let score = 0
     const board = rules.getBoard()
-    const opponent: Player = color === 'black' ? 'white' : 'black'
     const colorNum: CellValue = color === 'black' ? 1 : 2
     const opponentNum: CellValue = color === 'black' ? 2 : 1
 
@@ -71,103 +70,112 @@ export class GoAI {
     const result = tempRules.placeStone(x, y, color)
     if (result.captured.length > 0) {
       score += result.captured.length * 100
-      // Capturing a group of 1 stone (not counting ko) is especially good
       if (result.captured.length === 1) score += 20
     }
 
-    // 2. Save own groups in atari (high value)
+    // 1b. Atari opponent (high value)
     const directions = [[0, 1], [0, -1], [1, 0], [-1, 0]]
     for (const [dx, dy] of directions) {
       const nx = x + dx
       const ny = y + dy
       if (nx >= 0 && nx < this.boardSize && ny >= 0 && ny < this.boardSize) {
+        if (board[ny][nx] === opponentNum) {
+          const atariBoard = board.map(r => [...r])
+          atariBoard[y][x] = colorNum
+          const libs = this.countGroupLiberties(atariBoard, nx, ny, opponentNum)
+          if (libs === 1) score += 55
+        }
+      }
+    }
+
+    // 2. Save own groups in atari (high value)
+    for (const [dx, dy] of directions) {
+      const nx = x + dx
+      const ny = y + dy
+      if (nx >= 0 && nx < this.boardSize && ny >= 0 && ny < this.boardSize) {
         if (board[ny][nx] === colorNum) {
-          // Check if this friendly group is in atari (1 liberty)
           const savedBoard = board.map(r => [...r])
           savedBoard[y][x] = colorNum
-          // Count liberties of the friendly group after placement
           const libertiesAfter = this.countGroupLiberties(savedBoard, nx, ny, colorNum)
           if (libertiesAfter > 1) {
-            // Check if it was in atari before
             const libertiesBefore = this.countGroupLiberties(board, nx, ny, colorNum)
             if (libertiesBefore === 1) {
               score += 80
             }
           }
         }
-        if (board[ny][nx] === opponentNum) {
-          // Check if we put opponent in atari
-          const atariBoard = board.map(r => [...r])
-          atariBoard[y][x] = colorNum
-          const liberties = this.countGroupLiberties(atariBoard, nx, ny, opponentNum)
-          if (liberties === 1) {
-            score += 50
-          }
-        }
       }
     }
 
-    // 3. Territory influence (moderate value)
-    const centerBonus = this.centerInfluence(x, y)
-    score += centerBonus * 5
-
-    // 4. Corner/edge preference in opening (early game bonus)
+    // 3. Real Go opening knowledge (critical to avoid Gomoku-style symmetric stars)
     const stoneCount = this.countStones(currentBoard)
     const totalIntersections = this.boardSize * this.boardSize
     const gamePhase = stoneCount / totalIntersections
 
-    const distFromEdge = Math.min(x, y, this.boardSize - 1 - x, this.boardSize - 1 - y)
-    const distFromCorner = Math.min(
-      Math.sqrt(x * x + y * y),
-      Math.sqrt(x * x + (this.boardSize - 1 - y) ** 2),
-      Math.sqrt((this.boardSize - 1 - x) ** 2 + y * y),
-      Math.sqrt((this.boardSize - 1 - x) ** 2 + (this.boardSize - 1 - y) ** 2)
-    )
+    const distEdge = Math.min(x, y, this.boardSize - 1 - x, this.boardSize - 1 - y)
 
-    // Opening: prefer corners, then sides, then center
-    if (gamePhase < 0.1) {
-      if (distFromCorner <= 4) {
-        score += 25
-      } else if (distFromCorner <= 7) {
-        score += 15
-      } else if (distFromEdge <= 2) {
-        score += 10
-      }
+    if (gamePhase < 0.05) {
+      // Empty board: strongly prefer real corner points (3-3, 3-4, 4-3, 4-4, 3-5, 5-3)
+      const openingScore = this.cornerOpeningScore(x, y, this.boardSize)
+      if (openingScore > 0) score += openingScore * 3
+
+      // Deprecate center (tianyuan) in first 10 moves
+      const center = (this.boardSize - 1) / 2
+      const distCenter = Math.abs(x - center) + Math.abs(y - center)
+      if (distCenter <= 2 && stoneCount < 10) score -= 80
+
+      // 1st/2nd line worthless in opening
+      if (distEdge <= 1) score -= 100
+      if (distEdge === 2) score -= 50
+    } else if (gamePhase < 0.15) {
+      // Early opening: still corners > sides > center
+      const openingScore = this.cornerOpeningScore(x, y, this.boardSize)
+      if (openingScore > 0) score += openingScore * 1.5
+
+      const centerBonus = this.centerInfluence(x, y)
+      score += centerBonus * 3
+
+      if (distEdge <= 1) score -= 50
     } else if (gamePhase < 0.4) {
       // Middle game: prefer edges and influence
-      if (distFromEdge <= 2) {
-        score += 10
-      }
-      score += centerBonus * 8
+      if (distEdge <= 2) score += 10
+      score += this.centerInfluence(x, y) * 8
     } else {
-      // Endgame: prefer edges for收官
-      if (distFromEdge <= 2) {
-        score += 15
-      }
+      // Endgame: prefer edges for 收官
+      if (distEdge <= 2) score += 15
     }
 
-    // 5. Connection: prefer moves near own stones
+    // 4. Avoid overcrowding: penalize moves too close to own stones in early game
     let adjacentOwnStones = 0
     for (const [dx, dy] of directions) {
       const nx = x + dx
       const ny = y + dy
       if (nx >= 0 && nx < this.boardSize && ny >= 0 && ny < this.boardSize) {
-        if (board[ny][nx] === colorNum) {
-          adjacentOwnStones++
-        }
+        if (board[ny][nx] === colorNum) adjacentOwnStones++
       }
     }
     score += adjacentOwnStones * 5
+    if (gamePhase < 0.2 && adjacentOwnStones >= 3) score -= 10
 
-    // 6. Avoid overcrowding: penalize moves too close to own stones in early game
-    if (gamePhase < 0.2 && adjacentOwnStones >= 3) {
-      score -= 10
-    }
-
-    // 7. Random jitter to avoid完全 deterministic play
+    // 5. Random jitter to avoid completely deterministic play
     score += Math.random() * 10
 
     return score
+  }
+
+  /**
+   * Real Go corner opening score (maps 3-3, 3-4, 4-3, 4-4, 3-5, 5-3, etc.).
+   */
+  private cornerOpeningScore(x: number, y: number, size: number): number {
+    const mx = x < size / 2 ? x : size - 1 - x
+    const my = y >= size / 2 ? size - 1 - y : y
+    const key = `${mx},${my}`
+    const scoreMap: Record<string, number> = {
+      '2,2': 30, '2,3': 35, '3,2': 35, '3,3': 28,
+      '2,4': 22, '4,2': 22, '3,4': 20, '4,3': 20, '4,4': 15,
+      '1,2': 12, '2,1': 12,
+    }
+    return scoreMap[key] || 0
   }
 
   /**

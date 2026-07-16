@@ -20,12 +20,73 @@ const ERA_TAGS: Record<string, string> = {
   '2016-2017': 'AI先驱',
 }
 
+// ---- 分时代筛选 -----------------------------------------------------------
+type EraCategory = 'ancient' | 'modern' | 'contemporary' | 'ai'
+
+const AI_IDS = new Set(['alphago', 'alphazero', 'kata', 'leela', '绝艺', '星阵', 'zen'])
+
+/** 依据棋手 era / title 归入四大时代分类，供筛选标签使用。 */
+function getEraCategory(p: PlayerStyle): EraCategory {
+  if (AI_IDS.has(p.id) || p.title.includes('AI')) return 'ai'
+  const match = p.era.match(/\d{4}/) // 抽取起始年份；朝代名（唐/北宋…）无匹配
+  if (!match) return 'ancient'
+  const year = parseInt(match[0], 10)
+  if (year < 1900) return 'ancient'
+  if (year < 1970) return 'modern'
+  return 'contemporary'
+}
+
+const ERA_FILTERS: { key: EraCategory | 'all'; label: string; icon: string }[] = [
+  { key: 'all', label: '全部', icon: '🏆' },
+  { key: 'ancient', label: '古代先贤', icon: '⛩️' },
+  { key: 'modern', label: '近代宗师', icon: '🎴' },
+  { key: 'contemporary', label: '当代顶尖', icon: '🔥' },
+  { key: 'ai', label: 'AI 棋手', icon: '🤖' },
+]
+
+/** 每个时代分组的视觉标识：左侧色带渐变 + 分组徽标配色。 */
+const ERA_META: Record<EraCategory, { label: string; icon: string; bar: string; badge: string }> = {
+  ancient: {
+    label: '古代先贤', icon: '⛩️',
+    bar: 'bg-gradient-to-b from-amber-400 to-orange-600',
+    badge: 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200',
+  },
+  modern: {
+    label: '近代宗师', icon: '🎴',
+    bar: 'bg-gradient-to-b from-indigo-400 to-purple-600',
+    badge: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/50 dark:text-indigo-200',
+  },
+  contemporary: {
+    label: '当代顶尖', icon: '🔥',
+    bar: 'bg-gradient-to-b from-rose-400 to-red-600',
+    badge: 'bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-200',
+  },
+  ai: {
+    label: 'AI 棋手', icon: '🤖',
+    bar: 'bg-gradient-to-b from-cyan-400 to-sky-600',
+    badge: 'bg-cyan-100 text-cyan-800 dark:bg-cyan-900/50 dark:text-cyan-200',
+  },
+}
+
 export default function PlayersPage() {
   const router = useRouter()
   const [selectedPlayer, setSelectedPlayer] = useState<PlayerStyle | null>(null)
   const [boardSize, setBoardSize] = useState(19)
   const [gameMode, setGameMode] = useState<GameMode>('pve-black')
+  const [eraFilter, setEraFilter] = useState<EraCategory | 'all'>('all')
   const { initializeGame, setPlayerStyle } = useGameStore()
+
+  // 预计算每个分类的人数（用于标签角标）与当前筛选结果
+  const counts = ERA_FILTERS.reduce((acc, f) => {
+    acc[f.key] = f.key === 'all'
+      ? PLAYER_STYLES.length
+      : PLAYER_STYLES.filter((p) => getEraCategory(p) === f.key).length
+    return acc
+  }, {} as Record<string, number>)
+
+  const filteredPlayers = eraFilter === 'all'
+    ? PLAYER_STYLES
+    : PLAYER_STYLES.filter((p) => getEraCategory(p) === eraFilter)
 
   const startGame = () => {
     if (!selectedPlayer) return
@@ -35,34 +96,67 @@ export default function PlayersPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-amber-50 via-orange-50 to-yellow-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 p-4">
+    <div className="min-h-screen bg-gradient-to-br from-amber-50 via-orange-50 to-yellow-50 dark:from-gray-950 dark:via-gray-900 dark:to-gray-950 p-3 sm:p-4">
       <div className="max-w-6xl mx-auto page-enter">
         {/* Header */}
-        <div className="mb-8 flex items-center gap-4">
+        <div className="mb-5 sm:mb-8 flex items-center gap-3 sm:gap-4">
           <BackButton label="返回首页" />
-          <div>
-            <h1 className="text-3xl font-bold text-amber-900 dark:text-amber-100">
+          <div className="min-w-0">
+            <h1 className="text-2xl sm:text-3xl font-bold text-amber-900 dark:text-amber-100">
               与历史棋手对弈
             </h1>
-            <p className="text-sm text-muted-foreground mt-1">
+            <p className="text-xs sm:text-sm text-muted-foreground mt-1">
               选择一位围棋大师的AI分身，体验其独特棋风
             </p>
+          </div>
+        </div>
+
+        {/* 分时代筛选标签 —— 移动端可横向滚动 */}
+        <div className="mb-4 -mx-3 px-3 sm:mx-0 sm:px-0 overflow-x-auto scrollbar-hide">
+          <div className="flex gap-2 w-max sm:w-auto sm:flex-wrap">
+            {ERA_FILTERS.map((f) => (
+              <button
+                key={f.key}
+                onClick={() => setEraFilter(f.key)}
+                className={`shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium transition-all active:scale-95 ${
+                  eraFilter === f.key
+                    ? 'bg-amber-500 text-white shadow-md shadow-amber-500/30'
+                    : 'bg-white/70 dark:bg-gray-800/70 text-gray-700 dark:text-gray-200 border border-amber-200/60 dark:border-gray-700 hover:border-amber-400'
+                }`}
+              >
+                <span>{f.icon}</span>
+                <span>{f.label}</span>
+                <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                  eraFilter === f.key
+                    ? 'bg-white/25 text-white'
+                    : 'bg-amber-100 dark:bg-gray-700 text-amber-700 dark:text-gray-300'
+                }`}>
+                  {counts[f.key]}
+                </span>
+              </button>
+            ))}
           </div>
         </div>
 
         <div className="grid lg:grid-cols-3 gap-6">
           {/* Player Grid - 2 columns */}
           <div className="lg:col-span-2">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {PLAYER_STYLES.map((player) => (
-                <PlayerCard
-                  key={player.id}
-                  player={player}
-                  selected={selectedPlayer?.id === player.id}
-                  onClick={() => setSelectedPlayer(player)}
-                />
-              ))}
-            </div>
+            {filteredPlayers.length === 0 ? (
+              <div className="py-12 text-center text-muted-foreground text-sm">
+                该时代暂无棋手
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {filteredPlayers.map((player) => (
+                  <PlayerCard
+                    key={player.id}
+                    player={player}
+                    selected={selectedPlayer?.id === player.id}
+                    onClick={() => setSelectedPlayer(player)}
+                  />
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Selected Player Detail */}
@@ -182,13 +276,16 @@ export default function PlayersPage() {
 function PlayerCard({ player, selected, onClick }: {
   player: PlayerStyle; selected: boolean; onClick: () => void
 }) {
+  const meta = ERA_META[getEraCategory(player)]
   return (
     <div onClick={onClick}
-      className={`cursor-pointer rounded-xl border-2 p-4 transition-all duration-200 hover:shadow-md ${
+      className={`relative overflow-hidden cursor-pointer rounded-xl border-2 p-4 pl-5 transition-all duration-200 hover:shadow-md ${
         selected
           ? 'border-amber-500 bg-amber-50/90 dark:bg-amber-900/30 shadow-amber-200/50 dark:shadow-amber-900/20 ring-2 ring-amber-500/20'
           : 'border-gray-200 dark:border-gray-600 hover:border-amber-400 dark:hover:border-amber-500 bg-card'
       }`}>
+      {/* 时代分组色带 */}
+      <span aria-hidden className={`absolute left-0 top-0 bottom-0 w-1.5 ${meta.bar}`} />
       <div className="flex items-start gap-3">
         <span className="text-3xl">{player.avatar}</span>
         <div className="flex-1 min-w-0">
@@ -201,9 +298,14 @@ function PlayerCard({ player, selected, onClick }: {
             )}
           </div>
           <p className="text-xs text-gray-600 dark:text-gray-200">{player.nameEn}</p>
-          <span className="inline-block mt-1 px-1.5 py-0.5 text-[10px] bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-100 rounded-full font-medium">
-            {ERA_TAGS[player.era] || player.era}
-          </span>
+          <div className="flex flex-wrap items-center gap-1 mt-1">
+            <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] rounded-full font-medium ${meta.badge}`}>
+              {meta.icon} {meta.label}
+            </span>
+            <span className="inline-block px-1.5 py-0.5 text-[10px] bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-100 rounded-full font-medium">
+              {ERA_TAGS[player.era] || player.era}
+            </span>
+          </div>
         </div>
       </div>
       <div className="mt-3 grid grid-cols-3 gap-2">

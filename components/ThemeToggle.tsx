@@ -1,15 +1,35 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { Moon, Sun } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
+type Listener = () => void
+const listeners = new Set<Listener>()
+const notify = () => listeners.forEach((l) => l())
+
+function subscribe(callback: () => void): () => void {
+  listeners.add(callback)
+  const mq = window.matchMedia('(prefers-color-scheme: dark)')
+  mq.addEventListener('change', notify)
+  return () => {
+    listeners.delete(callback)
+    mq.removeEventListener('change', notify)
+  }
+}
+
+function getSnapshot(): boolean {
+  const saved = localStorage.getItem('theme')
+  return saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)
+}
+
+// Must match the value the server renders so hydration is consistent.
+function getServerSnapshot(): boolean {
+  return false
+}
+
 export default function ThemeToggle() {
-  const [dark, setDark] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false
-    const saved = localStorage.getItem('theme')
-    return saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)
-  })
+  const dark = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark)
@@ -17,7 +37,6 @@ export default function ThemeToggle() {
 
   const toggle = () => {
     const next = !dark
-    setDark(next)
     if (next) {
       document.documentElement.classList.add('dark')
       localStorage.setItem('theme', 'dark')
@@ -25,6 +44,7 @@ export default function ThemeToggle() {
       document.documentElement.classList.remove('dark')
       localStorage.setItem('theme', 'light')
     }
+    notify()
   }
 
   return (
@@ -35,7 +55,7 @@ export default function ThemeToggle() {
       className="rounded-full transition-all duration-300 hover:bg-accent"
       aria-label="切换主题"
     >
-      {dark ? <Sun className="h-[18px] w-[18px] transition-transform rotate-0 scale-100" /> 
+      {dark ? <Sun className="h-[18px] w-[18px] transition-transform rotate-0 scale-100" />
            : <Moon className="h-[18px] w-[18px] transition-transform rotate-90 scale-100" />}
     </Button>
   )

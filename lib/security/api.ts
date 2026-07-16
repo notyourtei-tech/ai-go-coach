@@ -22,12 +22,12 @@ export function apiJson(body: unknown, init?: ResponseInit): NextResponse {
  * Apply a rate limit (sliding window). Returns a 429 response when exceeded,
  * or null when the request may proceed. Adds RateLimit-* headers.
  */
-export function enforceRateLimit(
+export async function enforceRateLimit(
   key: string,
   max: number,
   windowMs: number,
-): NextResponse | null {
-  const r = rateLimiter.limit(key, max, windowMs)
+): Promise<NextResponse | null> {
+  const r = await rateLimiter.limit(key, max, windowMs)
   if (r.success) return null
   const retryAfter = Math.max(1, Math.ceil((r.resetAt - Date.now()) / 1000))
   const res = NextResponse.json(

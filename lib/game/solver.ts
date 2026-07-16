@@ -109,7 +109,7 @@ export function isEye(board: CellValue[][], x: number, y: number, color: CellVal
   return opp <= 1
 }
 
-function countEyes(board: CellValue[][], group: GroupInfo): number {
+export function countEyes(board: CellValue[][], group: GroupInfo): number {
   const size = board.length
   const cand = new Set<string>()
   for (const s of group.stones) {

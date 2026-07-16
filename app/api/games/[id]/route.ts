@@ -8,7 +8,7 @@ export async function GET(
 ) {
   // Rate limit: 60 reads per IP per minute.
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local'
-  const limited = enforceRateLimit(`game-get:${ip}`, 60, 60 * 1000)
+  const limited = await enforceRateLimit(`game-get:${ip}`, 60, 60 * 1000)
   if (limited) return limited
 
   const user = await getCurrentUser()

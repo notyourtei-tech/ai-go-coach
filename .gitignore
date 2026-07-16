@@ -56,10 +56,38 @@ next-env.d.ts
 # misc dev logs / scratch
 dev*.log
 dev*.err
+dev*.txt
 dbpush.log
 gen.log
 scripts/*.txt
+*.log
+prod_*.log
+seedgame.log
+
+# local databases (SQLite dev artifacts — never commit runtime data)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+/prisma/*.db
+/prisma/*.db-journal
+
+# 用户上传的头像（运行时产物，不入库）
+/public/uploads/
+
+# 训练用职业棋谱（下载所得，不入库）与生成的策略/死活模型（可重训）
+/data/games/
+/public/ai/policy-model.json
+/public/ai/life-death-model.json
+download_games.log
 
 # accidentally-vendored JDK / toolchains (must NOT live in source tree)
 oracleJdk-26/
 **/oracleJdk-26/
+
+*.txt
+!README.md
+*.log
+build_out*
+start*_out*
+start*_err*

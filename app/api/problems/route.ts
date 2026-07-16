@@ -9,6 +9,7 @@ import {
 import type { PracticeProblem } from '@/lib/game/problem-generator'
 import type { CellValue, Point } from '@/types/game'
 import { enforceRateLimit, apiJson } from '@/lib/security/api'
+import { reportWarning } from '@/lib/observability/report'
 
 const CATEGORY_LABELS: Record<string, string> = {
   life_death: '死活题',
@@ -81,7 +82,7 @@ function mapCurated(p: CuratedProblem): PracticeProblem {
 export async function GET(request: Request) {
   // Rate limit: 120 problem fetches per IP per minute.
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local'
-  const limited = enforceRateLimit(`problems:${ip}`, 120, 60 * 1000)
+  const limited = await enforceRateLimit(`problems:${ip}`, 120, 60 * 1000)
   if (limited) return limited
 
   const { searchParams } = new URL(request.url)
@@ -91,7 +92,7 @@ export async function GET(request: Request) {
 
   const where: Record<string, unknown> = {}
   if (type && VALID_TYPES.includes(type)) where.type = type
-  const diff = clampInt(difficulty, 1, 5, 0)
+  const diff = clampInt(difficulty, 1, 10, 0)
   if (diff > 0) where.difficulty = diff
 
   try {
@@ -108,7 +109,7 @@ export async function GET(request: Request) {
     return apiJson(getCuratedProblems({ type: type ?? undefined, difficulty: diff || undefined, count }).map(mapCurated))
   } catch (error) {
     // 数据库不可达（如本地未运行 Postgres）→ 用同一份真实题兜底，保证练习可用
-    console.warn('[api/problems] 数据库不可达，回退到内置真实习题:', (error as Error).message)
+    reportWarning('数据库不可达，回退到内置真实习题', { route: 'api/problems', detail: (error as Error).message })
     return apiJson(getCuratedProblems({ type: type ?? undefined, difficulty: diff || undefined, count }).map(mapCurated))
   }
 }

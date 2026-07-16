@@ -9,7 +9,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 export async function POST(request: Request) {
   // 10 registrations per IP per 10 minutes
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local'
-  const limited = enforceRateLimit(`reg:${ip}`, 10, 10 * 60 * 1000)
+  const limited = await enforceRateLimit(`reg:${ip}`, 10, 10 * 60 * 1000)
   if (limited) return limited
 
   let body: { email?: string; password?: string; name?: string }

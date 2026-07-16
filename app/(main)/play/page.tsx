@@ -16,6 +16,7 @@ import type { KataGoAnalysisResult } from '@/lib/katago/wasm-client'
 import { LiveAnalyzer, type LiveDiagnosis, type LiveIssue } from '@/lib/game/live-analyzer'
 import { getHandicapStones, HANDICAP_KOMI } from '@/lib/game/handicap'
 import { refreshRankCache } from '@/lib/game/ranking'
+import { getRankLevel } from '@/lib/game/rank-curriculum'
 
 import LiveDiagnosisPanel from '@/components/go/LiveDiagnosisPanel'
 import GameDiagnosis from '@/components/go/GameDiagnosis'
@@ -152,7 +153,7 @@ function PlayPageInner() {
     blackScore, whiteScore, winner, aiThinking, rules: currentRules,
     gameAnalysis, practiceProblems,
     showDiagnosis, selectedPlayerStyle, aiDifficulty,
-    aiEngine, aiStrength, setAIEngine, setAIStrength,
+    aiStrength, setAIStrength,
     initializeGame, undo, pass, resetGame,
     analyzeCurrentGame, setShowDiagnosis, setPlayerStyle, setAIDifficulty,
   } = useGameStore()
@@ -656,56 +657,56 @@ function PlayPageInner() {
                   <span>段位</span>
                   <span>职业</span>
                 </div>
+                {(() => {
+                  const lv = getRankLevel(aiDifficulty)
+                  if (!lv) return null
+                  return (
+                    <div className="mt-3 p-3 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/50 dark:border-amber-800/30">
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-600 text-white">{lv.label}</span>
+                        <span className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">{lv.tierLabel}水平</span>
+                      </div>
+                      <p className="text-xs text-muted-foreground leading-relaxed mb-2">{lv.summary}</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {lv.skills.map((s, i) => (
+                          <span key={i} className="text-[10px] px-2 py-0.5 rounded-md bg-muted/60 text-foreground/80">{s}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })()}
               </div>
 
-              {/* AI Engine */}
+              {/* AI Engine: all ranks rely on KataGo + human-SL model */}
               <div>
                 <label className="block text-sm font-medium mb-2">AI 引擎</label>
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    onClick={() => setAIEngine('builtin')}
-                    className={`py-3 rounded-xl font-bold text-sm transition-all duration-200 active:scale-95 ${
-                      aiEngine === 'builtin'
-                        ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/40 ring-2 ring-primary/40 ring-offset-2 ring-offset-background'
-                        : 'border-2 border-dashed border-muted-foreground/30 text-muted-foreground hover:border-primary/50 hover:text-foreground bg-transparent'
-                    }`}
-                  >
-                    内置 AI（快）
-                  </button>
-                  <button
-                    onClick={() => setAIEngine('katago')}
-                    className={`py-3 rounded-xl font-bold text-sm transition-all duration-200 active:scale-95 ${
-                      aiEngine === 'katago'
-                        ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/40 ring-2 ring-primary/40 ring-offset-2 ring-offset-background'
-                        : 'border-2 border-dashed border-muted-foreground/30 text-muted-foreground hover:border-primary/50 hover:text-foreground bg-transparent'
-                    }`}
-                  >
-                    KataGo 神经网络
-                  </button>
+                <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-primary/10 border border-primary/30 text-sm text-foreground">
+                  <Brain className="w-4 h-4 text-primary" />
+                  <span>KataGo 人类风格模型 · 按段位模仿真实棋手</span>
                 </div>
-                {aiEngine === 'katago' && (
-                  <div className="mt-2">
-                    <div className="flex gap-3">
-                      {(['fast', 'strong'] as const).map((s) => (
-                        <button
-                          key={s}
-                          onClick={() => setAIStrength(s)}
-                          className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-all duration-200 border ${
-                            aiStrength === s
-                              ? 'bg-amber-600 text-white border-amber-500 shadow-md shadow-amber-500/20'
-                              : 'bg-card/80 text-foreground border-border hover:border-amber-400/50'
-                          }`}
-                        >
-                          {s === 'fast' ? '快速(小模型·CPU 友好)' : '强力(大模型·CPU 较慢)'}
-                        </button>
-                      ))}
-                    </div>
-                    <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">
-                      神经网络为真实 AI（KataGo：自对弈 + 神经网络 + MCTS，与 AlphaGo/AlphaZero 同源思路）。
-                      纯 CPU 上搜索较慢，因此对弈落子默认用内置 AI 保证流畅；选此引擎后可在「AI 分析」中查看其真实胜率与选点。
-                    </p>
+                <div className="mt-2">
+                  <div className="flex gap-3">
+                    {(['fast', 'strong'] as const).map((s) => (
+                      <button
+                        key={s}
+                        onClick={() => setAIStrength(s)}
+                        className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-all duration-200 border ${
+                          aiStrength === s
+                            ? 'bg-amber-600 text-white border-amber-500 shadow-md shadow-amber-500/20'
+                            : 'bg-card/80 text-foreground border-border hover:border-amber-400/50'
+                        }`}
+                      >
+                        {s === 'fast' ? '快速(小模型·CPU 友好)' : '强力(大模型·CPU 较慢)'}
+                      </button>
+                    ))}
                   </div>
-                )}
+                  <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">
+                    所有段位都由 KataGo 的「人类风格模型」按你选择的段位落子——
+                    9段即最强、会基于自身判断主动脱离定式；18级则是会送吃的初学者。
+                    需在 GPU 上运行最快，并下载 human 模型文件；模型缺失时自动降级为普通 KataGo / 启发式（仍可正常对弈）。
+                    也可在「AI 分析」查看真实胜率与选点。
+                  </p>
+                </div>
               </div>
 
               {/* Game mode */}
@@ -856,11 +857,12 @@ function PlayPageInner() {
           <h1 className="text-4xl font-bold text-center mb-8 text-amber-900 dark:text-amber-100">
             Go Sensei AI
           </h1>
-          <GameDiagnosis
-            analysis={gameAnalysis}
-            problems={practiceProblems}
-            onBackToGame={() => { setShowDiagnosis(false); resetGame() }}
-          />
+              <GameDiagnosis
+                analysis={gameAnalysis}
+                problems={practiceProblems}
+                onBackToGame={() => { setShowDiagnosis(false); resetGame() }}
+                difficulty={aiDifficulty}
+              />
         </div>
       </div>
     )

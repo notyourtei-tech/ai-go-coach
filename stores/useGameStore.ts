@@ -1,11 +1,11 @@
 import { create } from 'zustand'
 import { GoRules } from '@/lib/game/rules'
-import { GoAI } from '@/lib/game/ai'
-import { MCTSGoAI, HeuristicAI } from '@/lib/game/mcts-ai'
+import { MCTSGoAI, HeuristicAI, MasterAI } from '@/lib/game/mcts-ai'
 import { GameState, Move, Player, CellValue, Point, GameMode } from '@/types/game'
 import { analyzeGame, GameAnalysisResult } from '@/lib/game/game-analyzer'
 import { generateProblems, PracticeProblem } from '@/lib/game/problem-generator'
-import { PlayerStyle, StyleBasedAI } from '@/lib/game/player-styles'
+import { PlayerStyle, getArchetype, type OpeningArchetype } from '@/lib/game/player-styles'
+import { humanProfileForRank, humanPickLambdaForRank, engineProfileForRank, type EngineProfile } from '@/lib/game/rank-curriculum'
 import { playAIThinking, playPass, playGameOver, loadSoundSettings, setSoundEnabled, setSoundVolume } from '@/lib/audio'
 import { DEFAULT_BOARD_THEME } from '@/lib/game/board-themes'
 
@@ -22,8 +22,6 @@ interface GameStore extends GameState {
   showDiagnosis: boolean
   selectedPlayerStyle: PlayerStyle | null
   aiDifficulty: AIDifficulty
-  /** 落子引擎：'builtin' = 内置启发式/MCTS（瞬时、稳定）；'katago' = KataGo 神经网络（强但 CPU 较慢） */
-  aiEngine: 'builtin' | 'katago'
   /** 神经网络强度：'fast' = 小模型（CPU 友好）；'strong' = 大模型 */
   aiStrength: 'fast' | 'strong'
   boardTheme: string
@@ -48,7 +46,6 @@ interface GameStore extends GameState {
   setShowDiagnosis: (show: boolean) => void
   setPlayerStyle: (style: PlayerStyle | null) => void
   setAIDifficulty: (difficulty: AIDifficulty) => void
-  setAIEngine: (engine: 'builtin' | 'katago') => void
   setAIStrength: (strength: 'fast' | 'strong') => void
   setBoardTheme: (theme: string) => void
   setSoundEnabled: (enabled: boolean) => void
@@ -71,6 +68,115 @@ const loadBoardTheme = (): string => {
 
 const deepCopyBoard = (board: CellValue[][]): CellValue[][] => {
   return board.map(row => [...row])
+}
+
+// ── AI move computation off the main thread ──
+// MCTS (dan-level) search is CPU-heavy; running it on the main thread
+// freezes the UI for seconds. We run it in a Web Worker so the board stays
+// responsive. A timeout falls back to a main-thread compute if the worker
+// is unavailable (SSR / privacy mode / crash).
+type AIMoveResult = Point | null
+interface AIWorkerRequest {
+  id: number
+  engine: 'heuristic' | 'mcts' | 'style'
+  board: CellValue[][]
+  color: Player
+  koPoint: Point | null
+  randomness?: number
+  simulations?: number
+  candidates?: number
+  /** 段位时间预算（ms）：各级搜索深度不同 → 棋力分层。 */
+  budgetMs?: number
+  /** 段位引擎画像：树宽 / 候选 / playout 引导 / 失误注入。 */
+  profile?: EngineProfile
+  style?: {
+    aggression: number
+    influence: number
+    reading: number
+    flexibility: number
+    endgame: number
+    opening: number
+  }
+  /** 开局原型（参考真实棋谱）：历史棋手招牌布局 / AI 高阶实力。 */
+  archetype?: OpeningArchetype
+  /** 上一手坐标：供策略特征使用。 */
+  lastMove?: Point | null
+}
+
+let aiWorker: Worker | null = null
+let aiWorkerBroken = false
+let aiWorkerSeq = 0
+const aiPending = new Map<number, (m: AIMoveResult) => void>()
+
+function getAIWorker(): Worker | null {
+  if (typeof window === 'undefined') return null
+  if (aiWorker || aiWorkerBroken) return aiWorker
+  try {
+    aiWorker = new Worker(new URL('../lib/game/ai.worker.ts', import.meta.url), {
+      type: 'module',
+    })
+    aiWorker.onmessage = (e: MessageEvent<{ id: number; move: AIMoveResult }>) => {
+      const cb = aiPending.get(e.data.id)
+      if (cb) {
+        aiPending.delete(e.data.id)
+        cb(e.data.move)
+      }
+    }
+    aiWorker.onerror = () => {
+      aiWorkerBroken = true
+    }
+  } catch {
+    aiWorkerBroken = true
+    aiWorker = null
+  }
+  return aiWorker
+}
+
+function fallbackAIMove(req: Omit<AIWorkerRequest, 'id'>): AIMoveResult {
+  if (req.engine === 'heuristic') {
+    return new HeuristicAI(req.board.length, req.randomness ?? 0.3).pickMove(
+      req.board,
+      req.color,
+      req.koPoint,
+    )
+  }
+  if (req.engine === 'style' && req.style) {
+    // MasterAI: strong (MCTS) play re-ranked by the master's style
+    // + opening archetype (signature joseki from real game records).
+    return new MasterAI(req.board.length, req.style, 'pro', req.archetype).pickMove(
+      req.board,
+      req.color,
+      req.koPoint,
+    )
+  }
+  return new MCTSGoAI(req.board.length, req.simulations ?? 40, req.candidates ?? 14).pickMove(
+    req.board,
+    req.color,
+    req.koPoint,
+    req.lastMove ?? null,
+  )
+}
+
+function computeAIMove(req: Omit<AIWorkerRequest, 'id'>): Promise<AIMoveResult> {
+  const w = getAIWorker()
+  if (!w) return Promise.resolve(fallbackAIMove(req))
+  return new Promise<AIMoveResult>((resolve) => {
+    const id = ++aiWorkerSeq
+    let settled = false
+    const timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      aiPending.delete(id)
+      resolve(fallbackAIMove(req))
+    }, 3500)
+    aiPending.set(id, (m) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(m)
+    })
+    w.postMessage({ id, ...req } as AIWorkerRequest)
+  })
 }
 
 function chineseScore(board: CellValue[][], komi: number): { black: number; white: number } {
@@ -215,7 +321,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
   showDiagnosis: false,
   selectedPlayerStyle: null,
   aiDifficulty: '5k',
-  aiEngine: 'builtin',
   aiStrength: 'fast',
   boardTheme: loadBoardTheme(),
   soundEnabled: (() => { loadSoundSettings(); return true })(),
@@ -432,14 +537,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({ aiThinking: true })
     playAIThinking()
 
-    // The move computation is near-instant for heuristic, but MCTS/KataGo need more time.
+    // 思考延迟仅作"拟真"动画，上限 ~200ms（极速流畅体验）。
     const delayForDifficulty: Record<AIDifficulty, number> = {
-      '18k': 80, '17k': 90, '16k': 100, '15k': 110, '14k': 120,
-      '13k': 130, '12k': 140, '11k': 150, '10k': 160,
-      '9k': 180, '8k': 200, '7k': 220, '6k': 240, '5k': 260,
-      '4k': 300, '3k': 340, '2k': 380, '1k': 420,
-      '1d': 600, '2d': 700, '3d': 800, '4d': 1200, '5d': 1500,
-      '6d': 2000, '7d': 2500, '8d': 3000, '9d': 3500,
+      '18k': 20, '17k': 22, '16k': 25, '15k': 28, '14k': 30,
+      '13k': 32, '12k': 35, '11k': 38, '10k': 40,
+      '9k': 45, '8k': 50, '7k': 55, '6k': 60, '5k': 65,
+      '4k': 70, '3k': 75, '2k': 65, '1k': 55,
+      '1d': 70, '2d': 80, '3d': 90, '4d': 105, '5d': 120,
+      '6d': 135, '7d': 150, '8d': 170, '9d': 190,
     }
     const thinkDelay = delayForDifficulty[state.aiDifficulty] ?? 200
 
@@ -450,74 +555,95 @@ export const useGameStore = create<GameStore>((set, get) => ({
         return
       }
 
+      const size = currentState.boardSize
+      const color = currentState.currentPlayer
+      const ko = currentState.koPoint
       let move: Point | null = null
 
+      // 上一手坐标：供「监督学习策略模型」特征使用（贴近战斗 / 脱离战斗）。
+      const lastHist = currentState.moveHistory
+      const lastMove: Point | null = lastHist.length
+        ? { x: lastHist[lastHist.length - 1].x, y: lastHist[lastHist.length - 1].y }
+        : null
+
       if (currentState.selectedPlayerStyle) {
-        // Style-based AI (for player styles, still use heuristic but scaled)
-        const styleAI = new StyleBasedAI(currentState.boardSize, currentState.selectedPlayerStyle.style)
-        move = styleAI.pickMove(currentState.board, currentState.currentPlayer, currentState.koPoint)
+        // Style-based AI runs off the main thread so the board never freezes.
+        // archetype 让棋手走出真实招牌布局（参考棋谱思路）。
+        const arch = getArchetype(currentState.selectedPlayerStyle)
+        move = await computeAIMove({
+          engine: 'style',
+          board: currentState.board,
+          color,
+          koPoint: ko,
+          lastMove,
+          style: currentState.selectedPlayerStyle.style,
+          archetype: arch,
+        })
       } else {
-        // Difficulty-based AI selection
         const difficulty = currentState.aiDifficulty
-        const kMatch = difficulty.match(/^(\d+)k$/)
-        const dMatch = difficulty.match(/^(\d+)d$/)
-        const kyu = kMatch ? parseInt(kMatch[1]) : null
-        const dan = dMatch ? parseInt(dMatch[1]) : null
 
-        if (kyu !== null) {
-          // Kyu: heuristic AI with controlled randomness (weaker = more random)
-          const randomness = Math.max(0.05, kyu / 20)
-          const ai = new HeuristicAI(currentState.boardSize, randomness)
-          move = ai.pickMove(currentState.board, currentState.currentPlayer, currentState.koPoint)
-        } else if (dan !== null) {
-          // Dan: use KataGo neural engine only when explicitly selected
-          // (CPU-only box: neural search is slow, so default is MCTS for snappy play).
-          if (currentState.aiEngine === 'katago') {
-            try {
-              const moves = currentState.moveHistory.map(m => ({
-                x: m.x, y: m.y, color: m.color as 'black' | 'white'
-              }))
-              const response = await fetch('/api/ai/move', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  moves,
-                  boardSize: currentState.boardSize,
-                  komi: currentState.komi,
-                  color: currentState.currentPlayer,
-                  engine: 'katago',
-                  strength: currentState.aiStrength,
-                  maxVisits: currentState.aiStrength === 'strong' ? 80 : undefined
-                })
-              })
-              if (response.ok) {
-                const data = await response.json()
-                if (data.move === 'pass') {
-                  move = null
-                } else if (data.move && typeof data.move.x === 'number') {
-                  move = { x: data.move.x, y: data.move.y }
-                }
+        // 默认走本地 Web Worker 引擎（MCTS / 启发式）——快（19路 ~0.8s）且强，
+        // 绝不因后端 KataGo 在 CPU 上单步数分钟而卡死。
+        // 仅当用户显式开启 GPU 后端（NEXT_PUBLIC_AI_USE_BACKEND=1，配合
+        // AI_HAS_GPU=1）时，才请求 KataGo 以启用「真·段位」human-SL 模仿。
+        const useBackend = process.env.NEXT_PUBLIC_AI_USE_BACKEND === '1'
+
+        if (useBackend) {
+          try {
+            const moves = currentState.moveHistory.map(m => ({
+              x: m.x, y: m.y, color: m.color as 'black' | 'white'
+            }))
+            const response = await fetch('/api/ai/move', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                moves,
+                boardSize: size,
+                komi: currentState.komi,
+                color,
+                engine: 'katago',
+                strength: currentState.aiStrength,
+                maxVisits: currentState.aiStrength === 'strong' ? 80 : undefined,
+                humanProfile: humanProfileForRank(difficulty),
+                pickLambda: humanPickLambdaForRank(difficulty),
+              }),
+              // 后端（KataGo）在 CPU 盒子上单步可能要几十秒：放宽
+              // abort 到 150s，让它有时间跑完；超时/失败则下方自动
+              // 回退到本地强引擎（已含真·死活求解）。
+              signal: AbortSignal.timeout(150_000),
+            })
+            if (response.ok) {
+              const data = await response.json()
+              if (data.move === 'pass') {
+                move = null
+              } else if (data.move && typeof data.move.x === 'number') {
+                move = { x: data.move.x, y: data.move.y }
               }
-            } catch (e) {
-              console.warn('KataGo backend unavailable, falling back to MCTS:', e)
             }
+          } catch (e) {
+            console.warn('KataGo backend unavailable, falling back to local engine:', e)
           }
+        }
 
-          // Fallback to MCTS (or default for builtin engine / lower dan)
-          if (!move) {
-            const simulations = dan <= 3 ? 40 : dan <= 5 ? 100 : 200
-            const candidates = dan <= 3 ? 30 : dan <= 5 ? 40 : 50
-            const ai = new MCTSGoAI(currentState.boardSize, simulations, candidates)
-            move = ai.pickMove(currentState.board, currentState.currentPlayer, currentState.koPoint)
-          }
-        } else {
-          // Fallback to basic heuristic
-          const ai = new GoAI(currentState.boardSize)
-          move = ai.pickMove(currentState.board, currentState.currentPlayer, currentState.koPoint)
+        // 本地引擎（默认路径 / 后端缺失 / 超时 / 无 GPU）。
+        // 段位 → 引擎画像：时间预算(搜索深度) + 树宽 + playout 引导 +
+        // 失误注入，四者随段位缩放 → 各级真正拥有"该段位应有水平"，
+        // 而不是同一引擎换个名字（旧版各级都跑到同一 800ms 预算，毫无区别）。
+        if (!move) {
+          const { budgetMs, profile } = engineProfileForRank(difficulty, size)
+          move = await computeAIMove({
+            engine: 'mcts',
+            board: currentState.board,
+            color,
+            koPoint: ko,
+            lastMove,
+            budgetMs,
+            profile,
+          })
         }
       }
 
-      // Release the guard synchronously before applying the move
+      // Release the guard before applying the move.
       set({ aiThinking: false })
 
       if (move === null) {
@@ -573,7 +699,6 @@ export const useGameStore = create<GameStore>((set, get) => ({
   setShowDiagnosis: (show) => set({ showDiagnosis: show }),
   setPlayerStyle: (style) => set({ selectedPlayerStyle: style }),
   setAIDifficulty: (difficulty) => set({ aiDifficulty: difficulty }),
-  setAIEngine: (engine) => set({ aiEngine: engine }),
   setAIStrength: (strength) => set({ aiStrength: strength }),
   setBoardTheme: (theme) => {
     if (typeof window !== 'undefined') {

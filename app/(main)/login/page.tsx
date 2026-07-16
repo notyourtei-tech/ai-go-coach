@@ -16,9 +16,28 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+  function validate(): string | null {
+    if (!EMAIL_RE.test(email.trim())) return '请输入有效的邮箱地址'
+    if (mode === 'register') {
+      if (password.length < 8) return '密码至少 8 位'
+      if (!/[a-zA-Z]/.test(password) || !/[0-9]/.test(password)) {
+        return '密码需同时包含字母和数字'
+      }
+    } else if (!password) {
+      return '请输入密码'
+    }
+    return null
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
+    const v = validate()
+    if (v) {
+      setError(v)
+      return
+    }
     setLoading(true)
     try {
       const res = await fetch(`/api/auth/${mode}`, {
@@ -51,20 +70,20 @@ export default function LoginPage() {
           <p className="text-sm text-muted-foreground">智能围棋教学平台</p>
         </div>
 
-        <form onSubmit={submit} className="space-y-4">
+        <form onSubmit={submit} className="space-y-4" noValidate>
           {mode === 'register' && (
             <div>
               <label className="mb-1 block text-sm font-medium">昵称（可选）</label>
-              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="棋友" maxLength={40} />
+              <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="棋友" maxLength={40} autoComplete="nickname" />
             </div>
           )}
           <div>
             <label className="mb-1 block text-sm font-medium">邮箱</label>
-            <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="you@example.com" />
+            <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" autoComplete="email" inputMode="email" />
           </div>
           <div>
             <label className="mb-1 block text-sm font-medium">密码</label>
-            <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required placeholder="至少8位，含字母/数字/符号" />
+            <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="至少8位，含字母/数字/符号" autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />
           </div>
 
           {error && (

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { analyzeGame } from '@/lib/ai/analyzer'
+import { reportError } from '@/lib/observability/report'
 
 export async function POST(request: Request) {
   try {
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
 
     return NextResponse.json(result)
   } catch (error) {
-    console.error('Analysis error:', error)
+    reportError(error, { route: 'api/analysis/deep' })
     return NextResponse.json(
       { error: 'Analysis failed' },
       { status: 500 }

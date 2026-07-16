@@ -1,7 +1,7 @@
 // 用真实围棋规则引擎校验 + 自动建议正确着法
 import { GoRules } from '../lib/game/rules'
 import { Player, CellValue } from '../lib/types/game'
-import { PROBLEM_POOLS } from '../lib/game/problem-generator'
+import { PROBLEM_POOLS, PracticeProblem } from '../lib/game/problem-generator'
 
 function colorNum(p: Player): CellValue { return p === 'black' ? 1 : 2 }
 
@@ -40,7 +40,6 @@ function detectMover(board: CellValue[][], m: {x:number;y:number}): Player {
 // 暴力搜索最佳着法
 function suggestMove(board: CellValue[][], mover: Player, kind: 'capture'|'live'|'connect'|'legal', targetColor: CellValue): {x:number;y:number;info:string} | null {
   const size = board.length
-  const r = new GoRules(size)
   let best: {x:number;y:number;score:number;info:string} | null = null
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     if (board[y][x] !== 0) continue
@@ -70,7 +69,7 @@ const suggestions: string[] = []
 
 for (const [cat, gen] of Object.entries(PROBLEM_POOLS)) {
   for (const diff of [1, 2, 3]) {
-    let problems: any[]
+    let problems: PracticeProblem[]
     try { problems = gen(diff) } catch (e) { issues.push({ id:`${cat}-${diff}`, msg:`gen抛错:${(e as Error).message}` }); continue }
     if (!problems?.length) { issues.push({ id:`${cat}-${diff}`, msg:`无题` }); continue }
     for (const p of problems) {

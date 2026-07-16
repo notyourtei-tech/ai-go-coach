@@ -3,10 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "tsx scripts/download-models.ts",
     "dev": "next dev",
+    "dev:ws": "tsx server/realtime.ts",
+    "models": "tsx scripts/download-models.ts",
+    "games:download": "tsx scripts/download-games.ts",
+    "train:policy": "tsx scripts/train-policy.ts",
+    "train:life-death": "tsx scripts/train-life-death.ts",
+    "verify:policy": "tsx scripts/verify-policy.ts",
+    "verify:life-death": "tsx scripts/verify-life-death.ts",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "db:push": "prisma db push",
     "db:seed": "ts-node prisma/seed.ts",
     "db:studio": "prisma studio"
@@ -46,6 +56,11 @@
     "prisma": "^7.8.0",
     "tailwindcss": "^4",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vite-tsconfig-paths": "^5.1.4",
+    "vitest": "^3.2.4",
+    "ws": "^8.18.0",
+    "@types/ws": "^8.5.13",
+    "tsx": "^4.19.2"
   }
 }

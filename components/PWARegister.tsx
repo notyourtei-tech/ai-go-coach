@@ -2,12 +2,27 @@
 
 import { useEffect } from 'react'
 
-// Registers the service worker for offline support. Network-first by design,
-// so it never breaks the dev/HMR experience or serves stale navigations online.
+// Registers the service worker for offline support (production only).
+//
+// In development we NEVER register a SW and actively unregister any that a
+// previous session installed, then clear its caches. A stale SW that serves
+// cached /_next/static chunks (which change on every dev/HMR rebuild) will feed
+// the page mismatched JS, breaking hydration and leaving a blank/white screen.
 export default function PWARegister() {
   useEffect(() => {
     if (typeof window === 'undefined') return
     if (!('serviceWorker' in navigator)) return
+
+    // Dev / non-production: heal any previously-installed SW and bail out.
+    if (process.env.NODE_ENV !== 'production') {
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        regs.forEach((r) => r.unregister())
+      }).catch(() => {})
+      if ('caches' in window) {
+        caches.keys().then((keys) => keys.forEach((k) => caches.delete(k))).catch(() => {})
+      }
+      return
+    }
 
     const register = () => {
       navigator.serviceWorker

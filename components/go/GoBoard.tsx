@@ -45,6 +45,7 @@ export default function GoBoard({
 
   const lastMove = moveHistory.length > 0 ? moveHistory[moveHistory.length - 1] : null
   const starPoints = useMemo(() => STAR_POINTS[size] || [], [size])
+  const boardPixelSize = (size - 1) * cellSize + cellSize * 2
   const boardTheme = useMemo(() => getBoardTheme(boardThemeId), [boardThemeId])
   const coordColor = boardTheme.id === 'classic'
     ? (isDark ? '#aab1b8' : '#6b7280')
@@ -110,8 +111,14 @@ export default function GoBoard({
     const dpr = window.devicePixelRatio || 1
     canvas.width = boardPixelSize * dpr
     canvas.height = boardPixelSize * dpr
-    canvas.style.width = `${boardPixelSize}px`
-    canvas.style.height = `${boardPixelSize}px`
+    // Responsive: scale down to fit narrow screens. Internal resolution
+    // stays boardPixelSize (crisp); click/touch handlers divide by the
+    // displayed rect width to recover logical coordinates.
+    canvas.style.width = '100%'
+    canvas.style.maxWidth = `${boardPixelSize}px`
+    canvas.style.height = 'auto'
+    canvas.style.aspectRatio = '1 / 1'
+    canvas.style.display = 'block'
     ctx.scale(dpr, dpr)
 
     // Resolve board theme (wood / stone / classic)
@@ -254,8 +261,9 @@ export default function GoBoard({
     if (!canvas) return
 
     const rect = canvas.getBoundingClientRect()
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top
+    const scale = boardPixelSize / Math.max(rect.width, 1)
+    const x = (e.clientX - rect.left) * scale
+    const y = (e.clientY - rect.top) * scale
     const padding = cellSize
     const gridX = Math.round((x - padding) / cellSize)
     const gridY = Math.round((y - padding) / cellSize)
@@ -281,8 +289,9 @@ export default function GoBoard({
     const canvas = canvasRef.current
     if (!canvas) return null
     const rect = canvas.getBoundingClientRect()
-    const x = clientX - rect.left
-    const y = clientY - rect.top
+    const scale = boardPixelSize / Math.max(rect.width, 1)
+    const x = (clientX - rect.left) * scale
+    const y = (clientY - rect.top) * scale
     const padding = cellSize
     const gridX = Math.round((x - padding) / cellSize)
     const gridY = Math.round((y - padding) / cellSize)
@@ -290,7 +299,7 @@ export default function GoBoard({
       return { x: gridX, y: gridY }
     }
     return null
-  }, [cellSize, size])
+  }, [cellSize, size, boardPixelSize])
 
   const handleTouchStart = useCallback((e: React.TouchEvent<HTMLCanvasElement>) => {
     if (disabled || aiThinking) return
@@ -340,8 +349,9 @@ export default function GoBoard({
     const canvas = canvasRef.current
     if (!canvas) return
     const rect = canvas.getBoundingClientRect()
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top
+    const scale = boardPixelSize / Math.max(rect.width, 1)
+    const x = (e.clientX - rect.left) * scale
+    const y = (e.clientY - rect.top) * scale
     const padding = cellSize
     const gridX = Math.round((x - padding) / cellSize)
     const gridY = Math.round((y - padding) / cellSize)
@@ -350,7 +360,7 @@ export default function GoBoard({
     } else {
       setHoverPos(null)
     }
-  }, [disabled, aiThinking, cellSize, size, displayBoard])
+  }, [disabled, aiThinking, cellSize, size, displayBoard, boardPixelSize])
 
   const handleMouseLeave = useCallback(() => {
     setHoverPos(null)
@@ -381,7 +391,7 @@ export default function GoBoard({
           style={{ display: 'block', touchAction: 'none' }}
         />
 
-        {/* HTML coordinate labels — rendered outside canvas for guaranteed visibility */}
+        {/* HTML coordinate labels — percentages track the responsive board */}
         {showCoordinates && (
           <>
             {/* Top labels */}
@@ -390,10 +400,10 @@ export default function GoBoard({
                 key={`top-${i}`}
                 className="absolute pointer-events-none select-none"
                 style={{
-                  top: `${cellSize * 0.13}px`,
-                  left: `${cellSize + i * cellSize}px`,
+                  top: '1.5%',
+                  left: `${((cellSize + i * cellSize) / boardPixelSize) * 100}%`,
                   transform: 'translateX(-50%)',
-                  fontSize: `${Math.max(13, cellSize * 0.4)}px`,
+                  fontSize: `${Math.max(11, cellSize * 0.4)}px`,
                   fontWeight: 700,
                   color: coordColor,
                   lineHeight: 1,
@@ -409,10 +419,10 @@ export default function GoBoard({
                 key={`left-${i}`}
                 className="absolute pointer-events-none select-none"
                 style={{
-                  top: `${cellSize + i * cellSize}px`,
-                  left: `${cellSize * 0.1}px`,
+                  left: '1.5%',
+                  top: `${((cellSize + i * cellSize) / boardPixelSize) * 100}%`,
                   transform: 'translateY(-50%)',
-                  fontSize: `${Math.max(13, cellSize * 0.4)}px`,
+                  fontSize: `${Math.max(11, cellSize * 0.4)}px`,
                   fontWeight: 700,
                   color: coordColor,
                   lineHeight: 1,

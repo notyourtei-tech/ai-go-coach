@@ -17,6 +17,30 @@ interface PracticeModeProps {
 const CELL_SIZE = 36
 const BOARD_PADDING = 28
 
+// 难度分档（1–10）：越高颜色越“热”、段位词越高。用于徽章展示。
+function difficultyTier(d: number) {
+  if (d >= 9) return { cls: 'bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300', label: '宗师' }
+  if (d >= 7) return { cls: 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300', label: '高阶' }
+  if (d >= 6) return { cls: 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300', label: '进阶' }
+  if (d >= 5) return { cls: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300', label: '高级' }
+  if (d >= 4) return { cls: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300', label: '中上' }
+  if (d >= 3) return { cls: 'bg-lime-100 text-lime-800 dark:bg-lime-900/40 dark:text-lime-300', label: '中级' }
+  if (d >= 2) return { cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300', label: '初中' }
+  return { cls: 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300', label: '初级' }
+}
+
+// 答对时的鼓励文案，按题型区分（避免“做活/杀棋”用错在所有题型）
+function praiseText(category: string) {
+  switch (category) {
+    case 'life_death': return '正确！你抓住了做活与杀棋的要点。'
+    case 'race': return '正确！你赢下了这盘对杀。'
+    case 'tesuji': return '正确！这一手同时叫吃了两块白棋。'
+    case 'endgame': return '正确！这手收官稳稳提子。'
+    case 'capture': return '正确！你干脆地提掉了对方棋子。'
+    default: return '正确！你找到了关键的一手。'
+  }
+}
+
 export default function PracticeMode({ problems, currentIndex, onNext, onBack }: PracticeModeProps) {
   const [showHint, setShowHint] = useState(false)
   const [showAnswer, setShowAnswer] = useState(false)
@@ -171,14 +195,19 @@ export default function PracticeMode({ problems, currentIndex, onNext, onBack }:
     if (!canvas) return
 
     const rect = canvas.getBoundingClientRect()
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top
+    // 画布在窄屏会被 maxWidth:100% 缩放，需用 scale 还原到逻辑坐标
+    const size = problem.boardSize
+    const boardPixelSize = (size - 1) * CELL_SIZE + BOARD_PADDING * 2
+    const scale = boardPixelSize / Math.max(rect.width, 1)
+    const x = (e.clientX - rect.left) * scale
+    const y = (e.clientY - rect.top) * scale
 
-    const padding = BOARD_PADDING
-    const gridX = Math.round((x - padding) / CELL_SIZE)
-    const gridY = Math.round((y - padding) / CELL_SIZE)
+    const gridX = Math.round((x - BOARD_PADDING) / CELL_SIZE)
+    const gridY = Math.round((y - BOARD_PADDING) / CELL_SIZE)
 
-    if (gridX >= 0 && gridX < problem.boardSize && gridY >= 0 && gridY < problem.boardSize) {
+    if (gridX >= 0 && gridX < size && gridY >= 0 && gridY < size) {
+      // 不允许点在已有棋子上
+      if (problem.boardState[gridY]?.[gridX] !== 0) return
       setPlacedStone({ x: gridX, y: gridY })
 
       const correct = problem.correctMoves.some(m => m.x === gridX && m.y === gridY)
@@ -217,12 +246,8 @@ export default function PracticeMode({ problems, currentIndex, onNext, onBack }:
           <div className="flex items-center justify-between flex-wrap gap-2">
             <CardTitle className="text-lg flex items-center gap-2">
               <span>{problem.categoryLabel}</span>
-              <span className={`px-2 py-0.5 text-xs rounded-full font-normal ${
-                problem.difficulty === 3 ? 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300'
-                : problem.difficulty === 2 ? 'bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300'
-                : 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'
-              }`}>
-                {problem.difficulty === 3 ? '★★★ 高级' : problem.difficulty === 2 ? '★★ 中级' : '★ 初级'}
+              <span className={`px-2 py-0.5 text-xs rounded-full font-normal ${difficultyTier(problem.difficulty).cls}`}>
+                {'★'.repeat(Math.min(problem.difficulty, 10))} {difficultyTier(problem.difficulty).label}
               </span>
             </CardTitle>
           </div>
@@ -268,7 +293,7 @@ export default function PracticeMode({ problems, currentIndex, onNext, onBack }:
               {isCorrect ? (
                 <div className="flex items-center gap-2">
                   <CheckCircle className="w-5 h-5 text-green-600 shrink-0" />
-                  <span className="font-medium">正确！你找到了做活/杀棋的要点。</span>
+                  <span className="font-medium">{praiseText(problem.category)}</span>
                 </div>
               ) : (
                 <div>
@@ -350,10 +375,18 @@ export default function PracticeMode({ problems, currentIndex, onNext, onBack }:
               </Button>
             )}
             {!showAnswer ? (
-              <Button onClick={() => setShowAnswer(true)} className="flex-1">
-                <CheckCircle className="w-4 h-4 mr-2" />
-                查看答案
-              </Button>
+              <>
+                <Button onClick={() => setShowAnswer(true)} className="flex-1">
+                  <CheckCircle className="w-4 h-4 mr-2" />
+                  查看答案
+                </Button>
+                {isCorrect === true && currentIndex < problems.length - 1 && (
+                  <Button onClick={handleNext} variant="outline" className="flex-1">
+                    下一题
+                    <ArrowRight className="w-4 h-4 ml-2" />
+                  </Button>
+                )}
+              </>
             ) : currentIndex < problems.length - 1 ? (
               <Button onClick={handleNext} className="flex-1">
                 下一题

@@ -25,7 +25,6 @@ function dump(id: string, cat: string, diff: number) {
     console.log(row)
   }
   // 列出所有能提子的点
-  const r = new GoRules(size)
   const caps: string[] = []
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     if (b[y][x] !== 0) continue

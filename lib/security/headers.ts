@@ -19,6 +19,13 @@ export function applySecurityHeaders(res: NextResponse): NextResponse {
   )
   // Defense-in-depth XSS auditor (legacy browsers)
   res.headers.set('X-XSS-Protection', '0')
+  // HSTS: pin HTTPS in production only (avoid locking localhost dev to HTTPS).
+  if (process.env.NODE_ENV === 'production') {
+    res.headers.set(
+      'Strict-Transport-Security',
+      'max-age=63072000; includeSubDomains; preload',
+    )
+  }
   return res
 }
 

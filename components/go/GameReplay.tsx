@@ -64,8 +64,12 @@ export default function GameReplay({ moves, boardSize, currentMoveIndex, onMoveI
 
     canvas.width = boardPixelSize * dpr
     canvas.height = boardPixelSize * dpr
-    canvas.style.width = `${boardPixelSize}px`
-    canvas.style.height = `${boardPixelSize}px`
+    // Responsive: internal resolution stays boardPixelSize*dpr (crisp),
+    // while the displayed size fills the (max-width-constrained) wrapper
+    // so the replay board never overflows on narrow phones.
+    canvas.style.width = '100%'
+    canvas.style.height = 'auto'
+    canvas.style.aspectRatio = '1 / 1'
     ctx.scale(dpr, dpr)
 
     // Background
@@ -187,9 +191,12 @@ export default function GameReplay({ moves, boardSize, currentMoveIndex, onMoveI
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {/* Mini board */}
+        {/* Mini board — max-width caps it at native size, w-full lets it shrink on phones */}
         <div className="flex justify-center">
-          <div className="inline-block rounded-lg shadow-md overflow-hidden board-glow">
+          <div
+            className="w-full rounded-lg shadow-md overflow-hidden board-glow"
+            style={{ maxWidth: (boardSize - 1) * CELL_SIZE + CELL_SIZE * 2 }}
+          >
             <canvas ref={canvasRef} style={{ display: 'block' }} />
           </div>
         </div>

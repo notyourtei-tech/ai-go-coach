@@ -15,6 +15,11 @@ export class GoRules {
     return this.board.map(row => [...row])
   }
 
+  // Get current ko point (for passing search-tree state across moves)
+  getKo(): Point | null {
+    return this.koPoint
+  }
+
   // Restore board state from external array
   restoreBoard(board: CellValue[][], koPoint: Point | null): void {
     this.board = board.map(row => [...row])

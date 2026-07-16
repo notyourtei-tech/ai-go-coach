@@ -67,6 +67,32 @@ export function resolveKataGoModel(strength?: 'fast' | 'strong'): string {
   }
   return process.env.KATAGO_MODEL || path.join(d, 'model-small.bin.gz')
 }
+
+/**
+ * KataGo 的「人类风格模型」(human-SL net, b18c384nbt-humanv0.bin.gz)。
+ * 与常规模型不同，它能在搜索中模仿某个段位棋手的着法分布
+ * （humanSLProfile = preaz_<rank>），从而实现「真·九段（会脱谱）」、
+ * 「真·18k（会送吃）」这样有血有肉的段位棋力，而不是无性格的纯强 AI。
+ * 本仓库未内置该模型；缺失时返回 null，调用方据此优雅降级。
+ * 下载：https://github.com/lightvector/KataGo/releases/tag/v1.15.0
+ */
+export function resolveHumanModel(): string | null {
+  const d = katagoDir()
+  const env = process.env.KATAGO_HUMAN_MODEL
+  if (env && existsSync(env)) return env
+  const def = path.join(d, 'b18c384nbt-humanv0.bin.gz')
+  return existsSync(def) ? def : null
+}
+
+/**
+ * human-SL 落子的基础配置：复用官方 gtp_human9d_search_example.cfg
+ * （含 human 融合搜索的全部调参）。具体段位由 GTP 命令
+ * `param humanSLProfile preaz_<rank>` 在每次落子前动态覆盖。
+ */
+function kataGoHumanConfig(): string {
+  return process.env.KATAGO_HUMAN_CONFIG || path.join(katagoDir(), 'gtp_human9d_search_example.cfg')
+}
+
 function leelaExe() {
   return path.join(katagoDir(), 'leela-zero', 'leela-zero-0.17-cpuonly-win64', 'leelaz.exe')
 }
@@ -270,7 +296,11 @@ export async function analyzeWithKataGo(opts: {
   return parsed
 }
 
-/** Single move generation (for AI play). */
+/** Single move generation (for AI play). Supports the human-SL mode:
+ *  pass humanProfile (e.g. 'preaz_9d') + pickLambda to make KataGo
+ *  imitate a real player of that rank — including a "9d" that is strong
+ *  and will deviate from joseki on its own judgment. Requires the
+ *  human-SL model file; if absent we silently fall back to the normal model. */
 export async function genmoveWithKataGo(opts: {
   boardSize: number
   komi: number
@@ -279,21 +309,46 @@ export async function genmoveWithKataGo(opts: {
   visits: number
   strength?: 'fast' | 'strong'
   timeoutMs?: number
+  /** KataGo human-SL profile, e.g. 'preaz_9d'. Needs the human model file. */
+  humanProfile?: string
+  /** humanSLChosenMovePickLambda: smaller → stronger & more "off-joseki". */
+  pickLambda?: number
 }): Promise<string | null> {
   const exe = kataGoExe()
   const model = resolveKataGoModel(opts.strength)
+  const humanModel = opts.humanProfile ? resolveHumanModel() : null
   if (!existsSync(exe) || !existsSync(model)) return null
 
   const commands = [
     ...boardCommands(opts.moves, opts.boardSize, opts.komi),
     `genmove ${opts.color}`,
   ]
+
+  // Human-SL params (profile + strength λ) must be passed as *startup* overrides,
+  // NOT as GTP `param` commands: `humanSLChosenMovePiklLambda` is non-overridable
+  // at GTP runtime, and KataGo's key is spelled "Pikl" (not "Pick").
+  const humanOverrides =
+    humanModel && opts.humanProfile
+      ? [
+          '-override-config',
+          `humanSLProfile=${opts.humanProfile}`,
+          '-override-config',
+          `humanSLChosenMovePiklLambda=${opts.pickLambda ?? 100000000}`,
+        ]
+      : []
+
   const res = await runSession(
     exe,
-    ['gtp', '-model', model, '-config', kataGoConfig()],
+    [
+      'gtp',
+      '-model', model,
+      ...(humanModel ? ['-human-model', humanModel] : []),
+      '-config', humanModel ? kataGoHumanConfig() : kataGoConfig(),
+      ...humanOverrides,
+    ],
     commands,
     opts.timeoutMs ?? 150000,
-    4 + opts.moves.length, // setup `=` + 1 `=` for the genmove
+    4 + opts.moves.length,
   )
   if (!res.ok) return null
   return parseGenmove(res.stdout)

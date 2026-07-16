@@ -10,6 +10,7 @@ import WinrateChart from '@/components/go/WinrateChart'
 import GameReplay from '@/components/go/GameReplay'
 import PVTree, { type PVCandidate } from '@/components/go/PVTree'
 import VariationBoard from '@/components/go/VariationBoard'
+import ShareButton from '@/components/ShareButton'
 import { GoRules } from '@/lib/game/rules'
 
 interface Move {
@@ -330,6 +331,7 @@ export default function AnalysisPage() {
               </span>
             )}
           </div>
+          <ShareButton kind="game" refId={game.id} />
         </div>
 
         <WinrateChart

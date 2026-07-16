@@ -8,6 +8,7 @@ import {
 } from '@/lib/katago/engines'
 import { kataGoPool } from '@/lib/katago/pool'
 import { GoRules } from '@/lib/game/rules'
+import { reportError } from '@/lib/observability/report'
 
 interface PVBody {
   boardState?: string
@@ -189,7 +190,7 @@ export async function POST(request: Request) {
       candidates: sim.topMoves.map((m) => ({ move: m.move, winrate: m.winrate, visits: m.visits, pv: m.pv || [] })),
     })
   } catch (error) {
-    console.error('PV analysis error:', error)
+    reportError(error, { route: 'api/analysis/pv' })
     return NextResponse.json({ error: 'PV analysis failed' }, { status: 500 })
   }
 }

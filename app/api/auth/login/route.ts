@@ -6,7 +6,7 @@ import { apiError, apiJson, enforceRateLimit } from '@/lib/security/api'
 export async function POST(request: Request) {
   // 20 login attempts per IP per 10 minutes (brute-force defense)
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local'
-  const limited = enforceRateLimit(`login:${ip}`, 20, 10 * 60 * 1000)
+  const limited = await enforceRateLimit(`login:${ip}`, 20, 10 * 60 * 1000)
   if (limited) return limited
 
   let body: { email?: string; password?: string }

@@ -34,14 +34,18 @@ export default function SolverBoard({
 
   return (
     <svg
-      width={px}
-      height={px}
       viewBox={`0 0 ${px} ${px}`}
-      className="mx-auto touch-none select-none rounded-lg bg-[#e9b96a] dark:bg-[#b9823c]"
+      // Responsive: scale to fit narrow screens via viewBox + w-full; the
+      // click handler divides by the displayed rect width to recover
+      // logical board coordinates (fixes mobile overflow + mis-clicks).
+      className="w-full max-w-[min(92vw,560px)] mx-auto touch-none select-none rounded-lg bg-[#e9b96a] dark:bg-[#b9823c]"
       onClick={(e) => {
-        const rect = (e.currentTarget as SVGSVGElement).getBoundingClientRect()
-        const gx = Math.round((e.clientX - rect.left - pad) / cell)
-        const gy = Math.round((e.clientY - rect.top - pad) / cell)
+        const t = e.currentTarget as SVGSVGElement | null
+        if (!t) return
+        const rect = t.getBoundingClientRect()
+        const scale = px / Math.max(rect.width, 1)
+        const gx = Math.round(((e.clientX - rect.left) * scale - pad) / cell)
+        const gy = Math.round(((e.clientY - rect.top) * scale - pad) / cell)
         if (gx >= 0 && gx < size && gy >= 0 && gy < size) onCellClick?.(gx, gy)
       }}
     >

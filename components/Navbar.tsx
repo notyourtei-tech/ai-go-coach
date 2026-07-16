@@ -7,7 +7,8 @@ import { cn } from '@/lib/utils'
 import ThemeToggle from './ThemeToggle'
 import SettingsPanel from './SettingsPanel'
 import {
-  Gamepad2, Users, BookOpen, BarChart3, Menu, X, Sparkles, AlertTriangle, Swords, Target, Smartphone
+  Gamepad2, Users, BookOpen, BarChart3, Menu, X, Sparkles, AlertTriangle, Swords, Target, Smartphone,
+  UserPlus, MessageCircle, User,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import RankBadge from './RankBadge'
@@ -19,6 +20,7 @@ type InstallPrompt = Event & {
 
 const NAV_ITEMS = [
   { href: '/play', label: '对弈', icon: Gamepad2 },
+  { href: '/online', label: '联机', icon: Users },
   { href: '/players', label: '棋手', icon: Users },
   { href: '/practice', label: '练习', icon: BookOpen },
   { href: '/mistakes', label: '错题本', icon: AlertTriangle },
@@ -104,6 +106,21 @@ export default function Navbar() {
           )}
           <RankBadge className="hidden sm:inline-flex" />
           <ThemeToggle />
+          <Link href="/friends" title="好友">
+            <Button variant="ghost" size="icon" className="text-amber-600 hover:text-amber-700 hover:bg-amber-100/60 dark:hover:bg-amber-900/20">
+              <UserPlus className="h-5 w-5" />
+            </Button>
+          </Link>
+          <Link href="/messages" title="私信">
+            <Button variant="ghost" size="icon" className="text-amber-600 hover:text-amber-700 hover:bg-amber-100/60 dark:hover:bg-amber-900/20">
+              <MessageCircle className="h-5 w-5" />
+            </Button>
+          </Link>
+          <Link href="/profile/me" title="我的主页">
+            <Button variant="ghost" size="icon" className="text-amber-600 hover:text-amber-700 hover:bg-amber-100/60 dark:hover:bg-amber-900/20">
+              <User className="h-5 w-5" />
+            </Button>
+          </Link>
           <SettingsPanel />
           
           {/* Mobile menu button */}

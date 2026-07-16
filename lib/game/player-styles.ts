@@ -634,7 +634,7 @@ const RAW_PLAYER_STYLES: PlayerStyle[] = [
     style: { aggression: 0.55, influence: 0.55, reading: 0.85, flexibility: 0.78, endgame: 0.82, opening: 0.8 }
   },
   {
-    id: ' Pavol',
+    id: 'pavol',
     name: '帕沃尔·利兹',
     nameEn: 'Pavol Lisy',
     era: '1994-present',
@@ -912,15 +912,213 @@ const RAW_PLAYER_STYLES: PlayerStyle[] = [
     traits: ['全面均衡', '大局观', '棋圣', '新生代'],
     style: { aggression: 0.55, influence: 0.6, reading: 0.9, flexibility: 0.82, endgame: 0.88, opening: 0.85 }
   },
+  // 江户围棋四哲 / 中国历史名将
+  {
+    id: 'jowa',
+    name: '本因坊丈和',
+    nameEn: 'Honinbo Jowa',
+    era: '1787-1847',
+    title: '棋圣',
+    description: '江户时代第十四世本因坊，被称为「后圣」。以厚实的棋风和精准的计算著称，确立了近代围棋的技术体系。',
+    avatar: '🧱',
+    traits: ['后圣', '厚实棋风', '精准计算', '技术体系'],
+    style: { aggression: 0.5, influence: 0.6, reading: 0.95, flexibility: 0.55, endgame: 0.85, opening: 0.8 }
+  },
+  {
+    id: 'wangjx',
+    name: '王积薪',
+    nameEn: 'Wang Jixin',
+    era: '唐开元',
+    title: '棋待诏',
+    description: '唐代围棋第一国手，翰林院棋待诏。《围棋十诀》相传出自其手，奠定了东亚围棋的战略思想。',
+    avatar: '📜',
+    traits: ['唐代国手', '围棋十诀', '战略思想', '棋待诏'],
+    style: { aggression: 0.45, influence: 0.55, reading: 0.95, flexibility: 0.7, endgame: 0.8, opening: 0.85 }
+  },
+  {
+    id: 'gushy',
+    name: '顾师言',
+    nameEn: 'Gu Shiyan',
+    era: '唐大中',
+    title: '棋待诏',
+    description: '晚唐国手，以「一子解双征」的妙手闻名于世，是围棋史上最著名的传奇棋局之一。',
+    avatar: '🎯',
+    traits: ['一子解双征', '唐代国手', '妙手', '传奇棋局'],
+    style: { aggression: 0.65, influence: 0.5, reading: 0.92, flexibility: 0.75, endgame: 0.78, opening: 0.8 }
+  },
+  {
+    id: 'liuzf',
+    name: '刘仲甫',
+    nameEn: 'Liu Zhongfu',
+    era: '北宋',
+    title: '棋待诏',
+    description: '北宋围棋第一国手，翰林院棋待诏。著有《棋诀》四篇，与唐代王积薪并称古代棋艺双璧。',
+    avatar: '🏯',
+    traits: ['北宋国手', '棋诀', '古代双璧', '棋待诏'],
+    style: { aggression: 0.5, influence: 0.55, reading: 0.9, flexibility: 0.65, endgame: 0.85, opening: 0.82 }
+  },
+  {
+    id: 'guotx',
+    name: '过惕生',
+    nameEn: 'Guo Tisheng',
+    era: '1900s-1980s',
+    title: '北过',
+    description: '与刘棣怀并称「南刘北过」的中国现代围棋奠基人之一，棋风扎实厚重，培养了大批国手。',
+    avatar: '🏛️',
+    traits: ['南刘北过', '奠基人', '扎实厚重', '围棋教育家'],
+    style: { aggression: 0.35, influence: 0.5, reading: 0.85, flexibility: 0.55, endgame: 0.8, opening: 0.75 }
+  },
 ]
 
 const seenIds = new Set<string>()
+const seenNames = new Set<string>()
 export const PLAYER_STYLES: PlayerStyle[] = RAW_PLAYER_STYLES.filter((p) => {
   const id = p.id.trim()
+  const name = p.name.trim()
+  // Dedupe by both id and (normalized) name: several masters were
+  // entered twice under different ids (e.g. 吴清源 wqy/go,
+  // 李昌镐 lch/leech, 李世石 lss/lees, 曹薰铉 chx/choh,
+  // 林海峰 rinsai/linch). Keep the first canonical entry.
   if (seenIds.has(id)) return false
+  if (seenNames.has(name)) return false
   seenIds.add(id)
+  seenNames.add(name)
   return true
 })
+
+/* ── 棋手开局原型（参考真实棋谱 / 棋史记载的招牌布局）──
+ * 让对弈时棋手走出"招牌开局"，呈现真实棋手的思路，
+ * 而非仅抽象的 6 维风格参数。 */
+
+export type OpeningArchetype =
+  | 'shusaku'      // 秀策流：对角小目，坚实
+  | 'takemiya'     // 宇宙流：三连星 / 中国流，中腹
+  | 'go-seigen'    // 新布局：三三 + 星位混搭
+  | 'kobayashi'    // 小林流：低中国流，坚实实地
+  | 'lee-changho'  // 实利稳健：错小目，官子
+  | 'modern-ai'     // 现代 AI：星小目 / 双飞燕
+  | 'aggressive'    // 力战：星位攻击型
+  | 'classic'       // 古典：小目
+  | 'chinese'       // 中国流：星 + 边星（四线）+ 小目
+  | 'sanrensei'     // 三连星：三星连珠，气势流
+  | 'shin-fuseki'   // 新布局（吴清源/木谷）：三三 + 星混搭
+  | 'mukai-komoku'  // 向小目：对角相向小目
+  | 'mini-chinese'   // 迷你中国流：星 + 边星紧凑型
+
+export const AI_IDS = new Set([
+  'alphago', 'alphazero', 'kata', 'leela', '绝艺', '星阵', 'zen',
+])
+
+/**
+ * 依据棋手的 title / traits / name / style 推断其开局原型，
+ * 使 MasterAI 在布局阶段优先落"招牌点"。
+ */
+export function getArchetype(p: PlayerStyle): OpeningArchetype {
+  const title = p.title || ''
+  const traits = (p.traits || []).join(' ')
+  const name = p.name + p.nameEn
+
+  if (AI_IDS.has(p.id) || title.includes('AI')) return 'modern-ai'
+  if (name.includes('武宫') || title.includes('宇宙流') || traits.includes('宇宙流')) return 'sanrensei'
+  if (name.includes('秀策') || title.includes('秀策流')) return 'shusaku'
+  if (
+    name.includes('吴清源') || name.includes('木谷') ||
+    title.includes('新布') || traits.includes('新布石') || traits.includes('新布局')
+  ) return 'shin-fuseki'
+  if (name.includes('小林') || title.includes('小林流')) return 'kobayashi'
+  if (name.includes('聂卫平') || name.includes('曹薰铉') || name.includes('曹薰鉉') || traits.includes('布局宏大'))
+    return 'chinese'
+  if (name.includes('柯洁') || name.includes('朴廷桓') || name.includes('申真谞') || name.includes('朴键昊'))
+    return 'mini-chinese'
+  if (name.includes('道策') || name.includes('丈和') || name.includes('黄龙士') || title.includes('棋圣'))
+    return 'mukai-komoku'
+  if (
+    name.includes('李昌镐') || title.includes('石佛') || traits.includes('官子精准')
+  ) return 'lee-changho'
+  if (p.style.aggression >= 0.8) return 'aggressive'
+  if (p.style.endgame >= 0.9 || (p.style.aggression <= 0.4 && p.style.influence <= 0.5)) return 'lee-changho'
+  if (p.style.influence >= 0.7 && p.style.aggression < 0.7) return 'takemiya'
+  return 'classic'
+}
+
+/** 各原型的招牌开局点（19 路原型坐标，0-indexed，x 左→右、y 下→上）。 */
+const SHAPES: Record<OpeningArchetype, { x: number; y: number }[]> = {
+  // 对角小目（秀策流核心）
+  shusaku: [
+    { x: 3, y: 15 }, { x: 15, y: 3 }, { x: 3, y: 3 },
+  ],
+  // 三连星 / 中国流（宇宙流）
+  takemiya: [
+    { x: 3, y: 15 }, { x: 3, y: 11 }, { x: 3, y: 7 }, { x: 15, y: 3 },
+  ],
+  // 三三 + 星（新布局）
+  'go-seigen': [
+    { x: 2, y: 2 }, { x: 3, y: 3 }, { x: 15, y: 15 }, { x: 15, y: 3 },
+  ],
+  // 低中国流（小林流，坚实）
+  kobayashi: [
+    { x: 3, y: 15 }, { x: 15, y: 3 }, { x: 9, y: 13 },
+  ],
+  // 错小目（李昌镐实利）
+  'lee-changho': [
+    { x: 3, y: 15 }, { x: 15, y: 4 }, { x: 3, y: 3 },
+  ],
+  // 星小目 / 双飞燕（现代 AI）
+  'modern-ai': [
+    { x: 3, y: 15 }, { x: 15, y: 3 }, { x: 3, y: 3 }, { x: 15, y: 15 },
+  ],
+  // 星位（力战）
+  aggressive: [
+    { x: 3, y: 3 }, { x: 15, y: 15 }, { x: 2, y: 2 }, { x: 15, y: 3 },
+  ],
+  // 小目（古典）
+  classic: [
+    { x: 3, y: 15 }, { x: 15, y: 3 },
+  ],
+  // 中国流：星 + 边星（四线）+ 小目，构成经典"中国流"阵型
+  chinese: [
+    { x: 3, y: 3 }, { x: 9, y: 3 }, { x: 3, y: 2 }, { x: 15, y: 15 },
+  ],
+  // 三连星：三星连珠，气势流布局
+  sanrensei: [
+    { x: 3, y: 3 }, { x: 3, y: 7 }, { x: 3, y: 11 }, { x: 15, y: 3 },
+  ],
+  // 新布局（吴清源/木谷实）：三三 + 星位混搭，打破传统小目垄断
+  'shin-fuseki': [
+    { x: 2, y: 2 }, { x: 3, y: 3 }, { x: 15, y: 15 }, { x: 15, y: 3 },
+  ],
+  // 向小目：对角相向小目（一为 3-4，一为 4-3）
+  'mukai-komoku': [
+    { x: 3, y: 2 }, { x: 15, y: 16 }, { x: 2, y: 3 },
+  ],
+  // 迷你中国流：紧凑型星 + 边星 + 相邻小目
+  'mini-chinese': [
+    { x: 3, y: 3 }, { x: 9, y: 3 }, { x: 9, y: 2 }, { x: 15, y: 15 },
+  ],
+}
+
+/**
+ * 生成该原型在当前棋盘上、AI 执 color 时的偏好开局点。
+ * 执白时对所有点做对角镜像（白布局是黑的镜像）。
+ */
+export function getPreferredOpeningPoints(
+  arch: OpeningArchetype,
+  size: number,
+  color: Player,
+): { x: number; y: number }[] {
+  const base = SHAPES[arch] || SHAPES.classic
+  const mirror = color === 'white'
+  const scale = (n: number) => Math.round((n * (size - 1)) / 18)
+  return base.map(({ x, y }) => {
+    let px = scale(x)
+    let py = scale(y)
+    if (mirror) {
+      px = size - 1 - px
+      py = size - 1 - py
+    }
+    return { x: px, y: py }
+  })
+}
 
 /**
  * Style-based AI that adapts its play according to a player profile.
@@ -978,7 +1176,8 @@ export class StyleBasedAI {
     return { x: topCandidates[0].x, y: topCandidates[0].y }
   }
 
-  private evaluateMove(
+  // Public so MasterAI (in mcts-ai) can re-rank MCTS candidates by style.
+  evaluateMove(
     board: CellValue[][],
     x: number, y: number,
     color: Player,
@@ -1037,7 +1236,7 @@ export class StyleBasedAI {
 
     // 6. Flexibility: prefer moves that create multiple options
     if (this.style.flexibility > 0.7) {
-      const flexibility = this.evaluateFlexibility(board, x, y, colorNum)
+      const flexibility = this.evaluateFlexibility(board, x, y)
       score += flexibility * 15
     }
 
@@ -1047,7 +1246,7 @@ export class StyleBasedAI {
 
     // 8. Endgame precision
     if (gamePhase > 0.6) {
-      const endgameValue = this.evaluateEndgame(board, x, y, colorNum)
+      const endgameValue = this.evaluateEndgame(board, x, y)
       score += endgameValue * this.style.endgame * 20
     }
 
@@ -1117,7 +1316,7 @@ export class StyleBasedAI {
     return Math.min(attackScore, 1)
   }
 
-  private evaluateFlexibility(board: CellValue[][], x: number, y: number, color: CellValue): number {
+  private evaluateFlexibility(board: CellValue[][], x: number, y: number): number {
     const dirs = [[0, 1], [0, -1], [1, 0], [-1, 0]]
     let options = 0
     for (const [dx, dy] of dirs) {
@@ -1143,7 +1342,7 @@ export class StyleBasedAI {
     return Math.min(friendlyNeighbors / 2, 1)
   }
 
-  private evaluateEndgame(board: CellValue[][], x: number, y: number, color: CellValue): number {
+  private evaluateEndgame(board: CellValue[][], x: number, y: number): number {
     const dist = Math.min(x, y, this.boardSize - 1 - x, this.boardSize - 1 - y)
     // Endgame: edge moves are more valuable
     if (dist <= 1) return 1

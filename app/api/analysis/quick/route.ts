@@ -6,6 +6,7 @@ import {
   type AnalyzeResult,
 } from '@/lib/katago/engines'
 import { kataGoPool } from '@/lib/katago/pool'
+import { reportError, reportWarning } from '@/lib/observability/report'
 
 interface AnalyzeBody {
   boardState?: string
@@ -211,7 +212,7 @@ export async function POST(request: Request) {
           if (!real) real = await analyzeWithKataGo({ boardSize, komi, moves, color, visits, strength: body.strength })
         }
       } catch (e) {
-        console.warn('Neural deep analysis failed, falling back to heuristic:', e)
+        reportWarning('Neural deep analysis failed, falling back to heuristic', { route: 'api/analysis/quick', detail: (e as Error).message })
       }
     }
     if (real) {
@@ -231,7 +232,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json(payload)
   } catch (error) {
-    console.error('Quick analysis error:', error)
+    reportError(error, { route: 'api/analysis/quick' })
     return NextResponse.json({ error: 'Analysis failed' }, { status: 500 })
   }
 }

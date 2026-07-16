@@ -181,7 +181,7 @@ async function generateAnalyses(
 export async function POST(request: Request) {
   // Rate limit: 30 game saves per IP per 10 min.
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local'
-  const limited = enforceRateLimit(`game-save:${ip}`, 30, 10 * 60 * 1000)
+  const limited = await enforceRateLimit(`game-save:${ip}`, 30, 10 * 60 * 1000)
   if (limited) return limited
 
   // Auth: attribute the game to the real user when logged in.
@@ -296,7 +296,7 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   // Rate limit: 60 reads per IP per minute.
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local'
-  const limited = enforceRateLimit(`game-list:${ip}`, 60, 60 * 1000)
+  const limited = await enforceRateLimit(`game-list:${ip}`, 60, 60 * 1000)
   if (limited) return limited
 
   const user = await getCurrentUser()

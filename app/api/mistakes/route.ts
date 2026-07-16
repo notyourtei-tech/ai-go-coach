@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { reportError } from '@/lib/observability/report'
 
 const DEFAULT_USER_ID = 'default-user'
 const GTP_LETTERS = 'ABCDEFGHJKLMNOPQRST'
@@ -83,7 +84,7 @@ export async function GET() {
       items,
     })
   } catch (error) {
-    console.error('Mistakes aggregation error:', error)
+    reportError(error, { route: 'api/mistakes' })
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

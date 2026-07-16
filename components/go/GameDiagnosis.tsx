@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button'
 import { AlertCircle, CheckCircle, Target, BookOpen, ArrowRight } from 'lucide-react'
 import type { GameAnalysisResult, Weakness } from '@/lib/game/game-analyzer'
 import type { PracticeProblem } from '@/lib/game/problem-generator'
+import { getRankLevel } from '@/lib/game/rank-curriculum'
+import type { AIDifficulty } from '@/stores/useGameStore'
 import PracticeMode from './PracticeMode'
 
 function SectionCard({ title, icon, children, accent }: {
@@ -26,9 +28,11 @@ interface GameDiagnosisProps {
   analysis: GameAnalysisResult
   problems: PracticeProblem[]
   onBackToGame: () => void
+  /** 玩家当前段位（AIDifficulty），用于展示该段位应掌握的能力。 */
+  difficulty?: AIDifficulty
 }
 
-export default function GameDiagnosis({ analysis, problems, onBackToGame }: GameDiagnosisProps) {
+export default function GameDiagnosis({ analysis, problems, onBackToGame, difficulty }: GameDiagnosisProps) {
   const [showPractice, setShowPractice] = useState(false)
   const [currentProblemIndex, setCurrentProblemIndex] = useState(0)
 
@@ -121,6 +125,25 @@ export default function GameDiagnosis({ analysis, problems, onBackToGame }: Game
           </div>
         </SectionCard>
       )}
+
+      {/* Rank-level learning target (curriculum) */}
+      {(() => {
+        if (!difficulty) return null
+        const lv = getRankLevel(difficulty)
+        if (!lv) return null
+        return (
+          <SectionCard title={`段位学习目标 · ${lv.label}（${lv.tierLabel}）`} icon={<Target className="w-5 h-5" />} accent="text-amber-600">
+            <p className="text-sm text-muted-foreground mb-2">{lv.summary}</p>
+            <div className="flex flex-wrap gap-2">
+              {lv.skills.map((s, i) => (
+                <span key={i} className="text-[11px] px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300">
+                  {s}
+                </span>
+              ))}
+            </div>
+          </SectionCard>
+        )
+      })()}
 
       {/* Actions */}
       <div className="flex gap-3">

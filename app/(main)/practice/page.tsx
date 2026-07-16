@@ -9,6 +9,7 @@ import {
 import type { PracticeProblem } from '@/lib/game/problem-generator'
 import PracticeMode from '@/components/go/PracticeMode'
 import BackButton from '@/components/BackButton'
+import ShareButton from '@/components/ShareButton'
 import { TRAINING_CURRICULUM } from '@/lib/game/training-curriculum'
 import { playCorrect, playWrong } from '@/lib/audio'
 
@@ -306,6 +307,10 @@ export default function PracticePage() {
               <Play className="w-4 h-4" />
               返回继续对局
             </Button>
+          )}
+
+          {!isFromGame && problems[currentIndex] && (
+            <ShareButton kind="problem" refId={problems[currentIndex].id} label="分享此题" />
           )}
         </div>
 

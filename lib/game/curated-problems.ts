@@ -10,12 +10,16 @@
 // 该文件不依赖任何外部模块，既能被 Next 服务端（@/ 别名）导入，
 // 也能被 `ts-node` 直接运行（见 scripts/validate-problems.ts）。
 
+import { HARD_PROBLEMS } from './curated-hard'
+import { ADVANCED_PROBLEMS } from './curated-advanced'
+import { raceResult } from './race-solver'
+
 export type Stone = 0 | 1 | 2 // 0=空, 1=黑, 2=白
 export interface CuratedProblem {
   id: string
   type: string // life_death | capture | endgame | opening | connection | influence
   label: string // 中文分类名
-  difficulty: number // 1-5
+  difficulty: number // 1-10（1-5 基础/进阶，6-10 中盘对杀/手筋/官子等高阶）
   boardSize: number
   stones: Array<{ x: number; y: number; c: Stone }>
   question: string
@@ -24,7 +28,7 @@ export interface CuratedProblem {
   explanation: string
   aiTip: string
   tags: string[]
-  verify: 'capture' | 'live' | 'legal'
+  verify: 'capture' | 'live' | 'legal' | 'kill' | 'race' | 'tesuji'
 }
 
 // 把题面棋形转成二维数组（CellValue[][]，y 为行、x 为列），供绘制使用
@@ -124,6 +128,22 @@ function tryPlace(b: Stone[][], x: number, y: number, color: Stone): PlaceResult
   return { board: nb, captured }
 }
 
+// 数“落子后只剩 1 气的白棋组”数量（用于双吃/双倒手筋校验）
+function countOneLibertyWhiteGroups(b: Stone[][]): number {
+  const size = b.length
+  const seen = new Set<string>()
+  let count = 0
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      if (b[y][x] !== 2 || seen.has(`${x},${y}`)) continue
+      const g = collectGroup(b, x, y, 2)
+      g.forEach((p) => seen.add(`${p.x},${p.y}`))
+      if (groupLiberties(b, g) === 1) count++
+    }
+  }
+  return count
+}
+
 // 统计“单点真眼”数量（用于做活校验）：空点四邻全是同色或边界
 function countSingleEyes(b: Stone[][], eyeColor: Stone): number {
   const size = b.length
@@ -168,6 +188,27 @@ export function validateCurated(problems: CuratedProblem[]): ValidationIssue[] {
       if (p.verify === 'live' && countSingleEyes(res.board, 1) < 2) {
         issues.push({ id: p.id, message: `做活题 (${m.x},${m.y}) 落子后真眼不足 2 个` })
       }
+      // 杀棋题：黑落子后，白棋（被攻方）不足两只真眼 → 净死
+      if (p.verify === 'kill') {
+        const whiteEyes = countSingleEyes(res.board, 2)
+        const whiteGone = !res.board.some((row) => row.some((c) => c === 2))
+        if (whiteEyes > 1 && !whiteGone) {
+          issues.push({ id: p.id, message: `杀棋题 (${m.x},${m.y}) 落子后白棋仍有 >=2 只真眼，未杀死` })
+        }
+      }
+      // 对杀题：黑落子后轮白走（first=2），黑必须赢得对杀（净提白整块）
+      if (p.verify === 'race') {
+        const winner = raceResult(res.board, 2)
+        if (winner !== 1) {
+          issues.push({ id: p.id, message: `对杀题 (${m.x},${m.y}) 落子后黑未能赢得对杀` })
+        }
+      }
+      // 手筋题（双吃/双倒）：黑落子后须同时叫吃 >=2 块白棋（各剩 1 气）
+      if (p.verify === 'tesuji') {
+        if (countOneLibertyWhiteGroups(res.board) < 2) {
+          issues.push({ id: p.id, message: `手筋题 (${m.x},${m.y}) 落子后未形成对两块白棋的同时叫吃（双吃）` })
+        }
+      }
     }
   }
   return issues
@@ -180,6 +221,11 @@ export function validateCurated(problems: CuratedProblem[]): ValidationIssue[] {
 // ───────────────────────────────────────────────────────────
 
 export const CURATED_PROBLEMS: CuratedProblem[] = [
+  // ── 自动生成的“更难”经典死活/计算力题（直三/曲三 活棋与杀棋、大块吃子） ──
+  ...HARD_PROBLEMS,
+  // ── 自动生成的“更进阶”题（中盘对杀 / 手筋双吃 / 官子收官，难度 6–10） ──
+  ...ADVANCED_PROBLEMS,
+
   // ── 死活：黑先做活（直三/弯三类，落中点做两眼） ──
   {
     id: 'classic-lifedeath-1',

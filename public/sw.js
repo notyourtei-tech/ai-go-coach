@@ -2,7 +2,7 @@
 // Network-first for navigations (always fresh when online, works offline via cache),
 // stale-while-revalidate for static assets. Never caches /api/* (dynamic data).
 
-const CACHE = 'go-sensei-v1'
+const CACHE = 'go-sensei-v2'
 const PRECACHE = [
   '/',
   '/offline',
