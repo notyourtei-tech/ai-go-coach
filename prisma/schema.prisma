@@ -3,7 +3,8 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
 }
 
 // 用户表
@@ -11,13 +12,13 @@ model User {
   id            String    @id @default(cuid())
   email         String    @unique
   name          String?
-  username      String?   @unique // 棋手ID（公开唯一标识，可改）
+  username      String?   @unique // 棋手ID E  E开唯一栁E  E  可改 E E
   passwordHash  String
   avatar        String?
   level         Int       @default(1) // 用户等级 1-10
   totalGames    Int       @default(0)
   winRate       Float     @default(0.5)
-  bio           String?   // 个人简介
+  bio           String?   // 个人简仁E
   location      String?   // 所在地
   website       String?   // 个人链接
   createdAt     DateTime  @default(now())
@@ -40,7 +41,7 @@ model User {
   @@index([email])
 }
 
-// 好友关系
+// 好友 E系
 model Friendship {
   id         String   @id @default(cuid())
   userId     String   // 发起方
@@ -74,13 +75,13 @@ model Message {
   @@index([toId, read])
 }
 
-// 分享（对局 / 死活题）
+// 刁E   E 对局 / 死活题！E
 model Share {
   id        String   @id @default(cuid())
   fromId    String
   toId      String
   kind      String   // "game" | "problem"
-  refId     String   // Game.id 或 Problem.id
+  refId     String   // Game.id 戁EProblem.id
   note      String?
   createdAt DateTime @default(now())
 
@@ -92,7 +93,7 @@ model Share {
   @@index([kind])
 }
 
-// 会话表（不记明文 token，仅存 SHA-256 id）
+// 会话表 E 不记明文 token E 仁E  ESHA-256 id E E
 model Session {
   id         String   @id // SHA-256 of the opaque session token
   userId     String
@@ -111,16 +112,16 @@ model Session {
 model Game {
   id          String   @id @default(cuid())
   userId      String
-  opponent    String   @default("AI") // 对手(AI或其他用户)
+  opponent    String   @default("AI") // 对扁EAI或 E他用户)
   boardSize   Int      @default(19)   // 9, 13, 19
   komi        Float    @default(7.5)
   rules       String   @default("chinese") // chinese, japanese
   result      String?  // "B+R", "W+3.5", etc.
   winner      String?  // "black", "white", "draw"
   playerColor String?  // 玩家执子颜色: "black" | "white" (PvE); null 表示双人/未知
-  aiDifficulty String?  // PvE 对手 AI 难度（段位体系依据），如 "5k" | "3d"
-  sgfContent  String?  // 原始SGF文件内容
-  duration    Int?     // 对局时长(秒)
+  aiDifficulty String?  // PvE 对扁EAI 难度 E 段位体系依据 E ，妁E"5k" | "3d"
+  sgfContent  String?  // 原始SGF斁E  冁E  
+  duration    Int?     // 对局时长(私E
   mode        String   @default("pve") // "pve" | "pvp-online"
   blackId     String?  // 双人对弈黑方用户id
   whiteId     String?  // 双人对弈白方用户id
@@ -146,12 +147,12 @@ model Game {
 model Move {
   id          String   @id @default(cuid())
   gameId      String
-  moveNumber  Int      // 第几手
-  x           Int      // 横坐标 0-18
-  y           Int      // 纵坐标 0-18
+  moveNumber  Int      // 第几扁E
+  x           Int      // 横坐栁E0-18
+  y           Int      // 纵坐栁E0-18
   color       String   // "black" or "white"
-  winrate     Float?   // 该手后的胜率
-  scoreLead   Float?   // 领先分数
+  winrate     Float?   // 该手后皁E E玁E
+  scoreLead   Float?   // 颁E E刁E  
   timestamp   DateTime @default(now())
   
   game        Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
@@ -160,22 +161,22 @@ model Move {
   @@index([gameId])
 }
 
-// AI分析表
+// AI刁E  表
 model Analysis {
   id              String   @id @default(cuid())
   gameId          String
-  moveNumber      Int?     // null表示全局分析
+  moveNumber      Int?     // null表示全局刁E  
   winrate         Float?   // 当前胜率
-  prevWinrate     Float?   // 上一手胜率
+  prevWinrate     Float?   // 上一手 E玁E
   winrateChange   Float?   // 胜率变化
   scoreLead       Float?   // 形势判断
-  recommendation  String?  // AI推荐着法 "Q16"
+  recommendation  String?  // AI推荐着況E"Q16"
   topMoves        Json?    // Top 5候选点 [{move: "Q16", winrate: 0.65}, ...]
-  explanation     String?  // 自然语言解释
+  explanation     String?  // 自然语言解釁E
   isMistake       Boolean  @default(false)
   mistakeSeverity String?  // "critical", "moderate", "minor"
   pvLine          String?  // 主变线变化图
-  source          String   @default("heuristic") // "heuristic" | "neural"(真实神经网络)
+  source          String   @default("heuristic") // "heuristic" | "neural"(真实神经网绁E
   analyzedAt      DateTime @default(now())
   
   game            Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
@@ -184,7 +185,7 @@ model Analysis {
   @@index([isMistake])
 }
 
-// 评论表
+// 证E  表
 model Comment {
   id        String   @id @default(cuid())
   userId    String
@@ -198,20 +199,20 @@ model Comment {
   @@index([gameId])
 }
 
-// 练习题表
+// 绁E  题表
 model Problem {
   id            String   @id @default(cuid())
   type          String   // "life_death", "tesuji", "endgame", "opening"
   difficulty    Int      // 1-5
   boardSize     Int      @default(19)
-  boardState    String   // SGF格式或JSON
+  boardState    String   // SGF格式 EJSON
   question      String   // 题目描述
-  correctMoves  Json     // 正确答案序列
+  correctMoves  Json     // 正确答案序 E
   variations    Json?    // 变化图
-  hints         Json     // 提示数组
-  explanation   String   // 解答说明
-  aiTip         String?  // AI 教练建议
-  tags          Json?    // 标签数组（SQLite 不支持标量列表，用 Json 存储 string[]）
+  hints         Json     // 提示数绁E
+  explanation   String   // 解答说昁E
+  aiTip         String?  // AI 教绁E  议
+  tags          Json?    // 栁E  数绁E  EQLite 不支持栁E  列表 E 用 Json 存储 string[] E E
   source        String   @default("database") // "database" or "ai_generated"
   usageCount    Int      @default(0)
   solveRate     Float    @default(0)
@@ -251,11 +252,11 @@ model UserStatistics {
   wins            Int      @default(0)
   losses          Int      @default(0)
   draws           Int      @default(0)
-  avgGameDuration Int?     // 平均对局时长(秒)
-  favoriteOpening String?  // 常用布局
-  weakAreas       Json?    // 弱点分析结果
-  strongAreas     Json?    // 优势领域
-  learningPlan    Json?    // 学习计划
+  avgGameDuration Int?     // 平坁E  局时长(私E
+  favoriteOpening String?  // 常用币E  
+  weakAreas       Json?    // 弱点刁E  结果
+  strongAreas     Json?    // 优势颁E  
+  learningPlan    Json?    // 学习计刁E
   lastAnalyzedAt  DateTime?
   updatedAt       DateTime @updatedAt
   
