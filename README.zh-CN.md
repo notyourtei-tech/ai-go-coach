@@ -39,6 +39,14 @@ npm test -- tests/mcts-quality.test.ts
 
 - **棋盘。** 运行 `npm run dev`，打开 [localhost:3000/play](http://localhost:3000/play)。[启动前脚本](scripts/download-models.ts)会尝试下载缺失的人类棋风模型，浏览器本地搜索无需该模型。
 - **原生引擎。** 在服务器上准备对应的可执行文件和模型，启用深度分析前先查看[引擎策略](lib/katago/engine-config.ts)和 `/api/engine-status`。
-- **账号与联机。** 当前 [Prisma 模型](prisma/schema.prisma)指定 PostgreSQL，而[运行时连接](lib/prisma.ts)和 [WebSocket 服务](server/realtime.ts)使用 SQLite 适配器。初始化持久化存储或运行 `npm run dev:ws` 前需要统一数据库配置。只想体验棋盘时，直接打开在线版即可。
+- **账号与联机。**[网页端](lib/prisma.ts)、[WebSocket 服务](server/realtime.ts)和 [Prisma 模型](prisma/schema.prisma)统一使用 PostgreSQL。通过环境变量或仓库根目录不提交到 Git 的 `.env` 设置 `DATABASE_URL`。以下步骤请使用新建的本地测试库。
+
+```sh
+npx prisma generate
+npx prisma migrate deploy
+npm run dev
+```
+
+在第二个终端使用同一数据库配置运行 `npm run dev:ws`。在空测试库里体验访客共享棋谱时，可运行 `npx tsx prisma/seed-sample-game.ts` 创建示例对局，再次运行会替换该示例。将 `TEST_DATABASE_URL` 指向已迁移的测试库，运行 `npm test` 即可包含数据库测试。
 
 [训练课程](lib/game/training-curriculum.ts) · [搜索测试](tests/mcts-quality.test.ts) · MIT License

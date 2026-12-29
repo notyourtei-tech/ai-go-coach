@@ -252,23 +252,21 @@ function PlayPageInner() {
   const saveGame = async (): Promise<string | null> => {
     try {
       const moves = moveHistory
-        .filter(m => m.x >= 0)
-        .map(m => ({ x: m.x, y: m.y, color: m.color, timestamp: m.timestamp }))
       if (moves.length < 2) throw new Error('手数太少，无法保存')
+      const result = winner === 'black' ? 'B+R' : winner === 'white' ? 'W+R' : (winner === 'draw' ? 'Draw' : undefined)
       const sgfContent = generateSGF(moves, {
-        boardSize, komi, rules: 'chinese',
+        boardSize, komi, rules: currentRules, result,
         blackPlayer: currentGameMode === 'pve-white' ? 'AI' : 'Human',
         whitePlayer: currentGameMode === 'pve-black' ? 'AI' : 'Human'
       })
 
       const playerColor = currentGameMode === 'pve-white' ? 'white' : 'black'
-      const result = winner === 'black' ? 'B+R' : winner === 'white' ? 'W+R' : (winner === 'draw' ? 'Draw' : undefined)
 
       const response = await fetch('/api/games', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          boardSize, komi, rules: 'chinese', moves, sgfContent,
+          boardSize, komi, rules: currentRules, moves, sgfContent,
           duration: Math.floor((Date.now() - (moveHistory[0]?.timestamp || Date.now())) / 1000),
           aiDifficulty,
           playerColor: currentGameMode === 'pvp' ? null : playerColor,
@@ -308,13 +306,34 @@ function PlayPageInner() {
 
   const handleLoadSGF = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    e.target.value = ''
     if (!file) return
     try {
       const content = await readSGFFromFile(file)
       const { moves, gameInfo } = parseSGF(content)
-      initializeGame(gameInfo.boardSize, gameInfo.komi, 'chinese', 'pvp')
-      moves.forEach(move => useGameStore.getState().placeStone(move.x, move.y))
+      if (!moves.length) throw new Error('SGF 中未找到有效着法')
+      if (![9, 13, 19].includes(gameInfo.boardSize)) throw new Error('仅支持 9、13 或 19 路棋盘')
+      if (moves.length > 1000) throw new Error('棋谱超过 1000 手')
+      const rules = gameInfo.rules === 'japanese' ? 'japanese' : 'chinese'
+      const previous = useGameStore.getState()
+      try {
+        initializeGame(gameInfo.boardSize, gameInfo.komi, rules, 'pvp')
+        for (const move of moves) {
+          const state = useGameStore.getState()
+          if (state.gameStatus !== 'playing') throw new Error('终局后仍有着法')
+          state.setCurrentPlayer(move.color)
+          if (move.x === -1) state.pass()
+          else if (!state.placeStone(move.x, move.y)) throw new Error(`第 ${move.moveNumber} 手无法落子`)
+        }
+      } catch (error) {
+        useGameStore.setState(previous)
+        throw error
+      }
       setBoardSize(gameInfo.boardSize)
+      setKomi(gameInfo.komi)
+      setScoringRules(rules)
+      setGameMode('pvp')
+      setShowReplay(false)
       alert(`成功加载 ${moves.length} 手棋`)
     } catch (error) {
       alert('SGF文件解析失败: ' + (error as Error).message)
@@ -336,8 +355,8 @@ function PlayPageInner() {
         body: JSON.stringify({
           moves,
           boardState,
-          rules: 'chinese',
-          komi: currentRules,
+          rules: currentRules,
+          komi,
           maxVisits: boardSize <= 9 ? 30 : boardSize <= 13 ? 20 : 16,
           boardSize,
           color: currentPlayer,
@@ -367,7 +386,7 @@ function PlayPageInner() {
     } finally {
       setAnalyzing(false)
     }
-  }, [board, moveHistory, boardSize, currentRules, currentPlayer, recordWinrate])
+  }, [board, moveHistory, boardSize, komi, currentRules, currentPlayer, recordWinrate])
 
   const triggerQuickAnalysis = useCallback(() => {
     evaluateCurrent(true, true)
@@ -392,8 +411,8 @@ function PlayPageInner() {
         body: JSON.stringify({
           moves,
           boardState,
-          rules: 'chinese',
-          komi: currentRules,
+          rules: currentRules,
+          komi,
           maxVisits: boardSize <= 9 ? 30 : boardSize <= 13 ? 20 : 16,
           boardSize,
           color: currentPlayer,
@@ -446,7 +465,7 @@ function PlayPageInner() {
     } finally {
       setDeepAnalyzing(false)
     }
-  }, [board, moveHistory, boardSize, currentRules, currentPlayer, deepAvailable, leelaAvailable, deepEngine, aiStrength, recordWinrate])
+  }, [board, moveHistory, boardSize, komi, currentRules, currentPlayer, deepAvailable, leelaAvailable, deepEngine, aiStrength, recordWinrate])
 
   // Two-stage entry: deep if the toggle is on (and engine present), else fast.
   const runAnalysis = useCallback(() => {

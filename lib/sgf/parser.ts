@@ -14,150 +14,115 @@ export interface ParsedMove extends Move {
   moveNumber: number
 }
 
-interface SGFNode {
-  properties: Record<string, string[]>
-  children?: SGFNode[]
+type NodeProperties = Record<string, string[]>
+
+// An SGF tree is a sequence of nodes followed by zero or more variations.
+// Walk it iteratively so deeply nested files cannot exhaust the call stack.
+// Only the first variation at each fork belongs to the main line.
+function readMainLine(input: string): NodeProperties[] {
+  const nodes: NodeProperties[] = []
+  let pos = 0
+  const stack: { main: boolean; hasNode: boolean; branched: boolean }[] = []
+
+  function skipSpace() {
+    while (pos < input.length && /\s/.test(input[pos])) pos++
+  }
+
+  function readValue() {
+    pos++ // opening bracket
+    let value = ''
+    while (pos < input.length) {
+      const ch = input[pos++]
+      if (ch === ']') return value
+      if (ch !== '\\') {
+        value += ch
+        continue
+      }
+      const escaped = input[pos++]
+      if (escaped === '\r' && input[pos] === '\n') pos++
+      if (escaped !== '\n' && escaped !== '\r') value += escaped
+    }
+    throw new Error('SGF 属性缺少结束括号')
+  }
+
+  skipSpace()
+  while (pos < input.length) {
+    const tree = stack[stack.length - 1]
+    const ch = input[pos++]
+    if (ch === '(') {
+      if (tree && !tree.hasNode) throw new Error('SGF 分支缺少父节点')
+      const main = tree ? tree.main && !tree.branched : nodes.length === 0
+      if (tree) tree.branched = true
+      stack.push({ main, hasNode: false, branched: false })
+    } else if (ch === ')' && tree?.hasNode) {
+      stack.pop()
+    } else if (ch === ';' && tree && !tree.branched) {
+      tree.hasNode = true
+      const props: NodeProperties = {}
+      skipSpace()
+      while (pos < input.length && /[A-Z]/.test(input[pos])) {
+        const start = pos
+        while (pos < input.length && /[A-Z]/.test(input[pos])) pos++
+        const key = input.slice(start, pos)
+        skipSpace()
+        if (input[pos] !== '[' || props[key]) throw new Error('SGF 属性格式错误')
+        const values: string[] = []
+        while (input[pos] === '[') {
+          values.push(readValue())
+          skipSpace()
+        }
+        props[key] = values
+      }
+      if (tree.main) nodes.push(props)
+    } else {
+      throw new Error('SGF 节点格式错误')
+    }
+    skipSpace()
+  }
+  if (stack.length || !nodes.length) throw new Error('SGF 棋谱不完整')
+  return nodes
 }
 
-/**
- * 解析SGF文件内容
- */
 export function parseSGF(sgfContent: string): {
   moves: ParsedMove[]
   gameInfo: SGFGameInfo
 } {
-  try {
-    const tree = parseSGFString(sgfContent)
-    if (!tree) {
-      throw new Error('Failed to parse SGF')
-    }
-    const moves: ParsedMove[] = []
-    
-    // 提取游戏信息
-    const rootProperties = tree.properties
-    const gameInfo: SGFGameInfo = {
-      boardSize: parseInt(rootProperties.SZ?.[0] || '19'),
-      komi: parseFloat(rootProperties.KM?.[0] || '7.5'),
-      rules: rootProperties.RU?.[0] || 'chinese',
-      blackPlayer: rootProperties.PB?.[0],
-      whitePlayer: rootProperties.PW?.[0],
-      result: rootProperties.RE?.[0],
-      date: rootProperties.DT?.[0]
-    }
-
-    // 遍历节点提取落子 (follow main line, skip variations)
-    let currentNode: SGFNode | null = tree
-    let moveNumber = 1
-
-    while (currentNode) {
-      const properties = currentNode.properties
-      
-      if (properties.B && properties.B[0]) {
-        const coord = properties.B[0]
-        if (coord !== '') {
-          const point = sgfCoordinateToPoint(coord, gameInfo.boardSize)
-          moves.push({
-            x: point.x,
-            y: point.y,
-            color: 'black',
-            moveNumber,
-            timestamp: Date.now()
-          })
-          moveNumber++
-        }
-      } else if (properties.W && properties.W[0]) {
-        const coord = properties.W[0]
-        if (coord !== '') {
-          const point = sgfCoordinateToPoint(coord, gameInfo.boardSize)
-          moves.push({
-            x: point.x,
-            y: point.y,
-            color: 'white',
-            moveNumber,
-            timestamp: Date.now()
-          })
-          moveNumber++
-        }
-      }
-
-      // Follow main line (first child) — skip variations
-      currentNode = currentNode.children && currentNode.children.length > 0 
-        ? currentNode.children[0] 
-        : null
-    }
-
-    return { moves, gameInfo }
-  } catch (error) {
-    console.error('SGF解析错误:', error)
-    throw new Error('SGF文件格式错误')
+  const nodes = readMainLine(sgfContent)
+  const root = nodes[0]
+  const boardSize = Number(root.SZ?.[0] ?? 19)
+  const komi = Number(root.KM?.[0] ?? 7.5)
+  if (!Number.isInteger(boardSize) || boardSize < 2 || boardSize > 26 || !Number.isFinite(komi)) {
+    throw new Error('SGF 棋盘大小或贴目无效')
   }
+  const gameInfo: SGFGameInfo = {
+    boardSize, komi,
+    rules: root.RU?.[0].trim().toLowerCase() || 'chinese',
+    blackPlayer: root.PB?.[0],
+    whitePlayer: root.PW?.[0],
+    result: root.RE?.[0],
+    date: root.DT?.[0],
+  }
+  const moves: ParsedMove[] = []
+  for (const props of nodes) {
+    if (props.AB || props.AW || props.AE) throw new Error('暂不支持包含摆子设置的 SGF')
+    const values = props.B ?? props.W
+    if (!values) continue
+    if ((props.B && props.W) || values.length !== 1) throw new Error('SGF 单个节点只能有一手棋')
+    const coord = values[0].trim()
+    const pass = coord === '' || (coord === 'tt' && boardSize <= 19)
+    const point = pass ? { x: -1, y: -1 } : sgfCoordinateToPoint(coord, boardSize)
+    moves.push({
+      ...point,
+      color: props.B ? 'black' : 'white',
+      moveNumber: moves.length + 1,
+      timestamp: Date.now(),
+    })
+  }
+  return { moves, gameInfo }
 }
 
-/**
- * Lightweight SGF parser (avoids @sabaki/sgf which requires Node.js fs)
- */
-function parseSGFString(content: string): SGFNode | null {
-  content = content.trim()
-  if (!content.startsWith('(')) return null
-
-  let pos = 1
-
-  function parseNode(): SGFNode {
-    const node: SGFNode = { properties: {} }
-    
-    while (pos < content.length && content[pos] !== '(' && content[pos] !== ';') {
-      pos++
-    }
-    
-    if (pos < content.length && content[pos] === ';') {
-      pos++
-      
-      while (pos < content.length && content[pos] !== ';' && content[pos] !== '(' && content[pos] !== ')') {
-        const propMatch = content.slice(pos).match(/^([A-Z]+)\[/)
-        if (!propMatch) break
-        
-        const propName = propMatch[1]
-        pos += propName.length
-        
-        const values: string[] = []
-        while (pos < content.length && content[pos] === '[') {
-          pos++
-          let value = ''
-          while (pos < content.length && content[pos] !== ']') {
-            if (content[pos] === '\\') {
-              pos++
-              if (pos < content.length) {
-                value += content[pos]
-              }
-            } else {
-              value += content[pos]
-            }
-            pos++
-          }
-          if (pos < content.length) pos++
-          values.push(value)
-        }
-        
-        node.properties[propName] = values
-      }
-    }
-    
-    node.children = []
-    while (pos < content.length && content[pos] === '(') {
-      pos++
-      const child = parseNode()
-      node.children.push(child)
-    }
-    
-    if (pos < content.length && content[pos] === ')') {
-      pos++
-    }
-    
-    return node
-  }
-
-  const root = parseNode()
-  return root.children && root.children.length > 0 ? root.children[0] : root
+function escapeValue(value: string): string {
+  return value.replace(/[\\\]]/g, '\\$&')
 }
 
 /**
@@ -207,16 +172,16 @@ export function generateSGF(
   // 添加游戏信息
   sgf += `SZ[${gameInfo.boardSize}]`
   sgf += `KM[${gameInfo.komi}]`
-  sgf += `RU[${gameInfo.rules}]`
+  sgf += `RU[${escapeValue(gameInfo.rules)}]`
   
   if (gameInfo.blackPlayer) {
-    sgf += `PB[${gameInfo.blackPlayer}]`
+    sgf += `PB[${escapeValue(gameInfo.blackPlayer)}]`
   }
   if (gameInfo.whitePlayer) {
-    sgf += `PW[${gameInfo.whitePlayer}]`
+    sgf += `PW[${escapeValue(gameInfo.whitePlayer)}]`
   }
   if (gameInfo.result) {
-    sgf += `RE[${gameInfo.result}]`
+    sgf += `RE[${escapeValue(gameInfo.result)}]`
   }
   
   sgf += `DT[${new Date().toISOString().split('T')[0]}]`
@@ -224,7 +189,7 @@ export function generateSGF(
   
   // 添加落子
   moves.forEach((move) => {
-    const coord = pointToSGFCoordinate(move.x, move.y)
+    const coord = move.x === -1 && move.y === -1 ? '' : pointToSGFCoordinate(move.x, move.y)
     if (move.color === 'black') {
       sgf += `;B[${coord}]`
     } else {

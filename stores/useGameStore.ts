@@ -426,8 +426,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
     let capturedBlack = 0, capturedWhite = 0
     let lastKoPoint: Point | null = null
     const replayEngine = new GoRules(boardSize)
-    replayEngine.loadState(createInitialBoard(boardSize))
+    replayEngine.loadState(boardSnapshots[0] ?? createInitialBoard(boardSize))
     for (const move of newHistory) {
+      if (move.x === -1 && move.y === -1) {
+        lastKoPoint = null
+        continue
+      }
       const result = replayEngine.placeStone(move.x, move.y, move.color)
       if (move.color === 'black') capturedBlack += result.captured.length
       else capturedWhite += result.captured.length
@@ -444,7 +448,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       moveHistory: newHistory,
       capturedStones: { black: capturedBlack, white: capturedWhite },
       koPoint: lastKoPoint,
-      consecutivePasses: 0,
+      consecutivePasses: newHistory.at(-1)?.x === -1 ? 1 : 0,
       boardSnapshots: boardSnapshots.slice(0, targetIndex + 1),
     })
 
@@ -472,6 +476,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       set({
         currentPlayer: nextPlayer,
         moveHistory: [...state.moveHistory, passMove],
+        koPoint: null,
         consecutivePasses: newConsecutivePasses,
         gameStatus: 'ended',
         blackScore: scores.black,
@@ -493,6 +498,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set({
       currentPlayer: nextPlayer,
       moveHistory: [...state.moveHistory, passMove],
+      koPoint: null,
       consecutivePasses: newConsecutivePasses,
       boardSnapshots: [...state.boardSnapshots, deepCopyBoard(state.board)],
     })

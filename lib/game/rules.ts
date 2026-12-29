@@ -49,12 +49,11 @@ export class GoRules {
       return false
     }
 
-    // 4. Suicide check (simplified)
-    if (this.isSuicide(x, y, color)) {
-      return false
-    }
-
-    return true
+    // A free neighbour guarantees a liberty. Only simulate the move and
+    // potential captures when all four sides are occupied or off the board.
+    if (this.board[y - 1]?.[x] === 0 || this.board[y + 1]?.[x] === 0 ||
+        this.board[y][x - 1] === 0 || this.board[y][x + 1] === 0) return true
+    return !this.isSuicide(x, y, color)
   }
 
   // Place a stone and handle captures

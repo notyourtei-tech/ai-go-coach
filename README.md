@@ -39,6 +39,14 @@ npm test -- tests/mcts-quality.test.ts
 
 - **Board.** `npm run dev` starts Next.js at [localhost:3000/play](http://localhost:3000/play). The [predev script](scripts/download-models.ts) attempts to fetch missing human-style weights. Browser search can run without them.
 - **Native engines.** Provide the appropriate executable and model files on the host. Review the [engine policy](lib/katago/engine-config.ts) and check `/api/engine-status` before enabling deep analysis.
-- **Accounts and multiplayer.** The [Prisma schema](prisma/schema.prisma) selects PostgreSQL while the [runtime](lib/prisma.ts) and [WebSocket server](server/realtime.ts) use a SQLite adapter. Align these providers before initializing persistence or starting `npm run dev:ws`. The hosted board is the shortest path to a demo.
+- **Accounts and multiplayer.** The [web app](lib/prisma.ts), [WebSocket server](server/realtime.ts) and [schema](prisma/schema.prisma) all use PostgreSQL. Set `DATABASE_URL` in your environment or an untracked `.env` at the repository root. Use a new local database for the following steps.
+
+```sh
+npx prisma generate
+npx prisma migrate deploy
+npm run dev
+```
+
+Start `npm run dev:ws` in a second terminal with the same database settings. To try the shared guest history on an empty test database, run `npx tsx prisma/seed-sample-game.ts` once. It replaces the sample game. For the database test, set `TEST_DATABASE_URL` to a migrated test database and run `npm test`.
 
 [Practice curriculum](lib/game/training-curriculum.ts) · [Search tests](tests/mcts-quality.test.ts) · MIT License

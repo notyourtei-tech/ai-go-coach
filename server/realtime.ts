@@ -24,18 +24,13 @@
  */
 import { WebSocketServer, WebSocket } from 'ws'
 import { createHash } from 'node:crypto'
-import { PrismaClient } from '@prisma/client'
-import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3'
+import { prisma } from '../lib/prisma'
 import { GoRules } from '../lib/game/rules'
 import { generateSGF } from '../lib/sgf/parser'
 import { Player } from '../types/game'
 import { reportError } from '../lib/observability/report'
 
 const PORT = Number(process.env.WS_PORT || 3001)
-const prisma = (() => {
-  const adapter = new PrismaBetterSqlite3({ url: (process.env.DATABASE_URL || 'file:./prisma/dev.db').replace(/^file:/, '') })
-  return new PrismaClient({ adapter })
-})()
 
 interface PlayerConn {
   ws: WebSocket

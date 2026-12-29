@@ -1,34 +1,6 @@
 import { PrismaClient, Prisma } from '@prisma/client'
-import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 
-// ts-node 不会自动加载 .env，这里手动读取，确保连到正确的库。
-function resolveDbUrl(): string {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
-  try {
-    const envPath = path.resolve(process.cwd(), '.env')
-    const content = readFileSync(envPath, 'utf8')
-    const m = content.match(/DATABASE_URL=["']?([^"'\n]+)["']?/)
-    if (m && m[1]) return m[1]
-  } catch {
-    // 忽略
-  }
-  return 'file:./prisma/dev.db'
-}
-
-// Prisma 7 运行时客户端依赖 DATABASE_URL 环境变量，构造前注入。
-if (!process.env.DATABASE_URL) {
-  process.env.DATABASE_URL = resolveDbUrl()
-}
-
-function resolveDbPath(): string {
-  return (process.env.DATABASE_URL || 'file:./prisma/dev.db').replace(/^file:/, '')
-}
-
-// Prisma 7 需要 Driver Adapter；本地零安装使用 better-sqlite3。
-const adapter = new PrismaBetterSqlite3({ url: resolveDbPath() })
-const prisma = new PrismaClient({ adapter })
+const prisma = new PrismaClient()
 
 const DEFAULT_USER_ID = 'default-user'
 

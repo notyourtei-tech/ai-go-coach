@@ -39,6 +39,14 @@ npm test -- tests/mcts-quality.test.ts
 
 - **対局画面。** `npm run dev` で [localhost:3000/play](http://localhost:3000/play) を開けます。[起動前のスクリプト](scripts/download-models.ts) が人間の棋風を再現するモデルの取得を試みます。ブラウザ内の探索はこのモデルがなくても動作します。
 - **外部エンジン。** 実行ファイルとモデルをサーバーに配置し、[エンジンの設定](lib/katago/engine-config.ts) と `/api/engine-status` を確認します。
-- **アカウントとオンライン対局。** [Prisma スキーマ](prisma/schema.prisma) は PostgreSQL を指定していますが、[実行時の接続](lib/prisma.ts) と [WebSocket サーバー](server/realtime.ts) は SQLite 用です。データベースの初期化や `npm run dev:ws` の実行前に接続先を統一してください。対局画面だけなら公開版ですぐに試せます。
+- **アカウントとオンライン対局。** [Web アプリ](lib/prisma.ts)、[WebSocket サーバー](server/realtime.ts)、[スキーマ](prisma/schema.prisma) はすべて PostgreSQL を使います。環境変数かリポジトリ直下の Git 管理外の `.env` に `DATABASE_URL` を設定します。次の手順では新しいローカルデータベースを使ってください。
+
+```sh
+npx prisma generate
+npx prisma migrate deploy
+npm run dev
+```
+
+同じ接続設定でもう一つのターミナルから `npm run dev:ws` を実行します。空のテスト環境でゲスト用の共有履歴を試す場合は、`npx tsx prisma/seed-sample-game.ts` でサンプル対局を作成します。再実行するとサンプル対局が置き換わります。DB テストはマイグレーション済みのテスト用 URL を `TEST_DATABASE_URL` に設定し、`npm test` で実行します。
 
 [練習カリキュラム](lib/game/training-curriculum.ts) · [探索テスト](tests/mcts-quality.test.ts) · MIT License

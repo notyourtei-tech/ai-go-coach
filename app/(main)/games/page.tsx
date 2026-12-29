@@ -24,6 +24,7 @@ interface GameItem {
   result: string | null
   winner: string | null
   playerColor: string | null
+  sgfContent: string | null
   createdAt: string
   moves: GameMove[]
   _count: { analyses: number }
@@ -86,7 +87,8 @@ export default function GamesPage() {
 
   const exportSGF = (g: GameItem) => {
     const moves: Move[] = g.moves.map((m) => ({ x: m.x, y: m.y, color: m.color as 'black' | 'white' }))
-    const sgf = generateSGF(moves, {
+    // A reconstructed main line would lose imported variations and comments.
+    const sgf = g.sgfContent || generateSGF(moves, {
       boardSize: g.boardSize,
       komi: g.komi,
       rules: g.rules,
@@ -109,6 +111,7 @@ export default function GamesPage() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          sgfContent: content,
           boardSize: gameInfo.boardSize,
           komi: gameInfo.komi,
           rules: gameInfo.rules,

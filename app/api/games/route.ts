@@ -139,6 +139,9 @@ async function generateAnalyses(
     analysisSource = 'heuristic'
   }
 
+  // Both engines skip passes. Map their 1-based indices back to the original
+  // move numbers used by the replay and the database, including passes.
+  const stoneNumbers = moves.flatMap((move, i) => move.x >= 0 ? [i + 1] : [])
   // Compute winrate deltas and flag mistakes.
   let prevMoverWinrate: number | null = null
   const rows = perMove.map((pm) => {
@@ -155,7 +158,7 @@ async function generateAnalyses(
     }
     const row: Record<string, unknown> = {
       gameId,
-      moveNumber: pm.moveNumber,
+      moveNumber: stoneNumbers[pm.moveNumber - 1],
       winrate: moverWinrate,
       prevWinrate: prevMoverWinrate,
       winrateChange,
