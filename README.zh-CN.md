@@ -1,0 +1,44 @@
+# Go Sensei AI · 围棋对弈与复盘
+
+[English](README.md)  ·  [日本語](README.ja.md)  ·  **简体中文**
+
+和电脑下一盘棋，回到自己拿不准的那一手，再针对薄弱棋形做练习。棋盘支持 9 路、13 路和 19 路。浏览器可以直接搜索下一手，配好引擎的服务器还能用 KataGo 或 Leela Zero 做深度分析。
+
+**[在线体验](https://ai-go-coach-xi.vercel.app)**　·　Next.js 16 · TypeScript · Zustand · Web Workers · Vitest
+
+## 三手棋看懂提子
+
+选择**双人对弈**和 9 路棋盘，点击**开始对局**。在左上角，黑棋先下在角点右边一格，白棋占角，黑棋再下在白棋正下方。第三手填掉了白棋最后一口气。
+
+```text
+2 1 ·       · ● ·
+3 · ·   →   ● · ·
+· · ·       · · ·
+```
+
+左边是落子顺序，右边是提子后留下的两颗黑棋。点击**悔棋**，就能回到提子前的局面。
+
+## 落子之后发生了什么
+
+1. [围棋规则模块](lib/game/rules.ts)判断落子是否合法，处理提子并记录劫点。
+2. [对局状态模块](stores/useGameStore.ts)把选点任务交给 [Web Worker](lib/game/ai.worker.ts)，让蒙特卡洛树搜索在常规对弈时离开界面主线程运行。
+3. 棋盘先提供快速启发式估值。需要深入复盘时，[分析接口](app/api/analysis/stream/route.ts)用逐行 JSON 推送 KataGo 的搜索进度，单独报告引擎不可用和超时情况。
+
+## 运行搜索测试
+
+使用 Node.js 22.12 或更高版本及 npm。下面的测试覆盖开局选点、提子机会和中盘着法的合法性。
+
+```sh
+git clone https://github.com/notyourtei-tech/ai-go-coach.git
+cd ai-go-coach
+npm ci
+npm test -- tests/mcts-quality.test.ts
+```
+
+## 本地服务
+
+- **棋盘。** 运行 `npm run dev`，打开 [localhost:3000/play](http://localhost:3000/play)。[启动前脚本](scripts/download-models.ts)会尝试下载缺失的人类棋风模型，浏览器本地搜索无需该模型。
+- **原生引擎。** 在服务器上准备对应的可执行文件和模型，启用深度分析前先查看[引擎策略](lib/katago/engine-config.ts)和 `/api/engine-status`。
+- **账号与联机。** 当前 [Prisma 模型](prisma/schema.prisma)指定 PostgreSQL，而[运行时连接](lib/prisma.ts)和 [WebSocket 服务](server/realtime.ts)使用 SQLite 适配器。初始化持久化存储或运行 `npm run dev:ws` 前需要统一数据库配置。只想体验棋盘时，直接打开在线版即可。
+
+[训练课程](lib/game/training-curriculum.ts) · [搜索测试](tests/mcts-quality.test.ts) · MIT License
