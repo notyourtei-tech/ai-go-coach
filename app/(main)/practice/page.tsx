@@ -317,6 +317,7 @@ export default function PracticePage() {
         <PracticeMode
           problems={problems}
           currentIndex={currentIndex}
+          onAnswer={updateStats}
           onNext={() => setCurrentIndex(prev => Math.min(prev + 1, problems.length - 1))}
           onBack={handleBack}
         />

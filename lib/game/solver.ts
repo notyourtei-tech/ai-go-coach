@@ -12,6 +12,7 @@ import { CellValue, Player, Point } from '@/types/game'
 import { GoRules } from '@/lib/game/rules'
 
 const GTP = 'ABCDEFGHJKLMNOPQRST'
+const ORTHOGONAL = [[0, 1], [0, -1], [1, 0], [-1, 0]] as const
 
 export function gtpCoord(x: number, y: number, size: number): string {
   return `${GTP[x]}${size - y}`
@@ -24,7 +25,6 @@ interface Keyed {
 
 const key = (p: Keyed) => `${p.x},${p.y}`
 const inBounds = (x: number, y: number, size: number) => x >= 0 && y >= 0 && x < size && y < size
-const other = (c: CellValue): CellValue => (c === 1 ? 2 : 1)
 
 export interface GroupInfo {
   color: CellValue
@@ -39,33 +39,23 @@ export function getGroup(board: CellValue[][], x: number, y: number): GroupInfo 
   if (!inBounds(x, y, size)) return null
   const color = board[y][x]
   if (color === 0) return null
-  const visited = new Set<string>()
-  const stones: Point[] = []
-  const libSet = new Set<string>()
+  // A point's color is fixed during this traversal. One set deduplicates
+  // both the BFS queue and the empty intersections bordering this group.
+  const seen = new Set<number>([y * size + x])
+  const stones: Point[] = [{ x, y }]
   const liberties: Point[] = []
-  const q: Keyed[] = [{ x, y }]
-  visited.add(key({ x, y }))
-  const dirs = [[0, 1], [0, -1], [1, 0], [-1, 0]]
-  while (q.length) {
-    const c = q.shift()!
-    stones.push({ x: c.x, y: c.y })
-    for (const [dx, dy] of dirs) {
+  for (let i = 0; i < stones.length; i++) {
+    const c = stones[i]
+    for (const [dx, dy] of ORTHOGONAL) {
       const nx = c.x + dx
       const ny = c.y + dy
       if (!inBounds(nx, ny, size)) continue
-      if (board[ny][nx] === 0) {
-        const k = key({ x: nx, y: ny })
-        if (!libSet.has(k)) {
-          libSet.add(k)
-          liberties.push({ x: nx, y: ny })
-        }
-      } else if (board[ny][nx] === color) {
-        const k = key({ x: nx, y: ny })
-        if (!visited.has(k)) {
-          visited.add(k)
-          q.push({ x: nx, y: ny })
-        }
-      }
+      const id = ny * size + nx
+      if (seen.has(id)) continue
+      seen.add(id)
+      const value = board[ny][nx]
+      if (value === 0) liberties.push({ x: nx, y: ny })
+      else if (value === color) stones.push({ x: nx, y: ny })
     }
   }
   return { color, stones, liberties, libertyCount: liberties.length }
@@ -110,18 +100,9 @@ export function isEye(board: CellValue[][], x: number, y: number, color: CellVal
 }
 
 export function countEyes(board: CellValue[][], group: GroupInfo): number {
-  const size = board.length
-  const cand = new Set<string>()
-  for (const s of group.stones) {
-    for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-      const nx = s.x + dx
-      const ny = s.y + dy
-      if (inBounds(nx, ny, size) && board[ny][nx] === 0) cand.add(key({ x: nx, y: ny }))
-    }
-  }
+  // getGroup already collected every adjacent empty point exactly once.
   let eyes = 0
-  for (const k of cand) {
-    const [x, y] = k.split(',').map(Number)
+  for (const { x, y } of group.liberties) {
     if (isEye(board, x, y, group.color)) eyes++
   }
   return eyes
@@ -129,10 +110,9 @@ export function countEyes(board: CellValue[][], group: GroupInfo): number {
 
 function applyMove(board: CellValue[][], m: Keyed, color: Player): CellValue[][] {
   const size = board.length
-  const nb = board.map((r) => [...r])
   const rules = new GoRules(size)
-  rules.restoreBoard(nb, null)
-  if (!rules.isValidMove(m.x, m.y, color)) return nb
+  rules.restoreBoard(board, null)
+  if (!rules.isValidMove(m.x, m.y, color)) return board
   rules.placeStone(m.x, m.y, color)
   return rules.getBoard()
 }

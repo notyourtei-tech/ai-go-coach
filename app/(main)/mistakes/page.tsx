@@ -2,8 +2,8 @@
 
 import { useEffect, useState, useMemo } from 'react'
 import Link from 'next/link'
-import { AlertTriangle, AlertCircle, ArrowRight, BookOpen } from 'lucide-react'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { ArrowRight, BookOpen } from 'lucide-react'
+import { Card, CardContent } from '@/components/ui/card'
 
 interface MistakeItem {
   gameId: string

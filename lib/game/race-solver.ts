@@ -85,7 +85,6 @@ function place(b: Cell[][], x: number, y: number, color: Cell): Cell[][] | null 
 // 是否“真眼”：四正交邻均为同色或边界，且四对角不全为对方（简化真眼判定）
 function hasRealEye(b: Cell[][], grp: Array<[number, number]>): boolean {
   const n = b.length
-  const mySet = new Set(grp.map(([x, y]) => `${x},${y}`))
   const libs = liberties(b, grp)
   for (const k of libs) {
     const [lx, ly] = k.split(',').map(Number) as [number, number]
@@ -134,9 +133,6 @@ function heuristic(b: Cell[][], toMove: 1 | 2): 1 | 2 | 0 {
   if (blackEye && whiteEye) return 0
   const bl = liberties(b, bg)
   const wl = liberties(b, wg)
-  // 共享单官（同时是两方气的点）
-  let shared = 0
-  for (const k of bl) if (wl.has(k)) shared++
   const bTot = bl.size
   const wTot = wl.size
   // 简版规则：总气多者胜；相等时先手（toMove）胜。

@@ -12,13 +12,16 @@ import PVTree, { type PVCandidate } from '@/components/go/PVTree'
 import VariationBoard from '@/components/go/VariationBoard'
 import ShareButton from '@/components/ShareButton'
 import { GoRules } from '@/lib/game/rules'
+import { replayGame } from '@/lib/sgf/replay'
+import type { RecordSetup } from '@/lib/sgf/parser'
+import type { CellValue, Player } from '@/types/game'
 
 interface Move {
   id: string
   moveNumber: number
   x: number
   y: number
-  color: string
+  color: Player
 }
 
 interface Analysis {
@@ -38,8 +41,65 @@ interface Game {
   id: string
   boardSize: number
   moves: Move[]
+  recordSetup?: RecordSetup
+  komi: number
   analyses: Analysis[]
 }
+
+const GTP_LETTERS = 'ABCDEFGHJKLMNOPQRST'
+const gtpToXY = (v: string, size: number) => {
+  if (!v || v.toLowerCase() === 'pass') return null
+  const col = GTP_LETTERS.indexOf(v[0].toUpperCase())
+  const row = parseInt(v.slice(1), 10)
+  if (col < 0 || isNaN(row)) return null
+  return { x: col, y: size - row }
+}
+const serializeBoard = (board: CellValue[][]) => board.map(row => row.join(',')).join(';')
+const evalPosition = async (
+  moves: { x: number; y: number; color: 'black' | 'white' }[],
+  color: 'black' | 'white',
+  board: CellValue[][],
+  komi: number,
+  signal: AbortSignal,
+): Promise<{ winrate: number; scoreLead: number } | null> => {
+  try {
+    const size = board.length
+    const rules = new GoRules(size)
+    rules.loadState(board)
+    for (const m of moves) {
+      if (!rules.isValidMove(m.x, m.y, m.color)) return null
+      rules.placeStone(m.x, m.y, m.color)
+    }
+    const boardState = serializeBoard(rules.getBoard())
+    const r = await fetch('/api/analysis/quick', {
+      method: 'POST',
+      signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        moves,
+        boardState,
+        rules: 'chinese',
+        komi,
+        maxVisits: size <= 9 ? 30 : size <= 13 ? 20 : 16,
+        boardSize: size,
+        color,
+        engine: 'katago',
+        mode: 'fast',
+      }),
+    })
+    if (!r.ok) return null
+    const d = await r.json()
+    if (d.analysis?.winrate != null) {
+      return { winrate: d.analysis.winrate, scoreLead: d.analysis.scoreLead ?? 0 }
+    }
+  } catch {
+    /* ignore */
+  }
+  return null
+}
+
+const flipColor = (c: 'black' | 'white') => (c === 'black' ? 'white' : 'black')
+const toBlack = (wr: number, color: 'black' | 'white') => (color === 'black' ? wr : 1 - wr)
 
 export default function AnalysisPage() {
   const params = useParams()
@@ -60,51 +120,14 @@ export default function AnalysisPage() {
   const [autoPlay, setAutoPlay] = useState(false)
   const [speak, setSpeak] = useState(false)
 
-  const GTP_LETTERS = 'ABCDEFGHJKLMNOPQRST'
-  const gtpToXY = (v: string, size: number) => {
-    if (!v || v.toLowerCase() === 'pass') return null
-    const col = GTP_LETTERS.indexOf(v[0].toUpperCase())
-    const row = parseInt(v.slice(1), 10)
-    if (col < 0 || isNaN(row)) return null
-    return { x: col, y: size - row }
-  }
-  const movesToBoardState = (ms: { x: number; y: number; color: 'black' | 'white' }[], size: number): string => {
-    const rules = new GoRules(size)
-    for (const m of ms) if (m.x >= 0) rules.placeStone(m.x, m.y, m.color)
-    return rules.getBoard().map((r) => r.join(',')).join(';')
-  }
-  const evalPosition = async (
-    moves: { x: number; y: number; color: 'black' | 'white' }[],
-    color: 'black' | 'white',
-    size: number,
-  ): Promise<{ winrate: number; scoreLead: number } | null> => {
-    try {
-      const boardState = movesToBoardState(moves, size)
-      const r = await fetch('/api/analysis/quick', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          moves,
-          boardState,
-          rules: 'chinese',
-          komi: 7.5,
-          maxVisits: size <= 9 ? 30 : size <= 13 ? 20 : 16,
-          boardSize: size,
-          color,
-          engine: 'katago',
-          mode: 'fast',
-        }),
-      })
-      if (!r.ok) return null
-      const d = await r.json()
-      if (d.analysis?.winrate != null) {
-        return { winrate: d.analysis.winrate, scoreLead: d.analysis.scoreLead ?? 0 }
-      }
-    } catch {
-      /* ignore */
-    }
-    return null
-  }
+  const position = useMemo(() => {
+    if (!game || selectedMove == null) return null
+    return replayGame(game.moves.slice(0, selectedMove), game.boardSize, game.recordSetup)
+  }, [game, selectedMove])
+  const nextColor = position?.currentPlayer ?? 'black'
+  const baseStones = useMemo(() => position?.board.flatMap((row, y) =>
+    row.flatMap((cell, x) => cell === 0 ? [] : [{ x, y, color: cell === 1 ? 'black' as const : 'white' as const }])
+  ) ?? [], [position])
 
   const searchParams = useSearchParams()
 
@@ -136,18 +159,16 @@ export default function AnalysisPage() {
       setAiEval(null)
       return
     }
-    const upto = game.moves.slice(0, selectedMove).map((m) => ({ x: m.x, y: m.y, color: m.color as 'black' | 'white' }))
-    const last = selectedMove > 0 ? game.moves[selectedMove - 1] : null
-    const nextColor: 'black' | 'white' = last ? (last.color === 'black' ? 'white' : 'black') : 'black'
+    if (!position) return
     const controller = new AbortController()
     setPvLoading(true)
     fetch('/api/analysis/pv', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        moves: upto,
+        boardState: serializeBoard(position.board),
         boardSize: game.boardSize,
-        komi: 7.5,
+        komi: game.komi,
         color: nextColor,
         maxVisits: game.boardSize <= 9 ? 30 : game.boardSize <= 13 ? 20 : 16,
         mode: 'fast',
@@ -159,29 +180,19 @@ export default function AnalysisPage() {
         if (d.candidates) setPv({ candidates: d.candidates, source: d.source })
         else setPv(null)
       })
-      .catch(() => setPv(null))
-      .finally(() => setPvLoading(false))
+      .catch(() => { if (!controller.signal.aborted) setPv(null) })
+      .finally(() => { if (!controller.signal.aborted) setPvLoading(false) })
     return () => controller.abort()
-  }, [selectedMove, game])
+  }, [selectedMove, game, position, nextColor])
 
   // Evaluate the user's variation vs the AI main line for the 试下 comparison.
-  const getNextColor = (): 'black' | 'white' => {
-    if (selectedMove == null || !game) return 'black'
-    const last = selectedMove > 0 ? game.moves[selectedMove - 1] : null
-    return last ? (last.color === 'black' ? 'white' : 'black') : 'black'
-  }
-  const flipColor = (c: 'black' | 'white') => (c === 'black' ? 'white' : 'black')
-  const toBlack = (wr: number, color: 'black' | 'white') => (color === 'black' ? wr : 1 - wr)
-
   useEffect(() => {
-    if (!tryMode || selectedMove == null || !game) {
+    if (!tryMode || !position || !game) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setVarEval(null)
       setAiEval(null)
       return
     }
-    const base = game.moves.slice(0, selectedMove).map((m) => ({ x: m.x, y: m.y, color: m.color as 'black' | 'white' }))
-    const nextColor = getNextColor()
     const pvMain = pv?.candidates?.[0]?.pv || []
     const aiMoves = pvMain
       .slice(0, 6)
@@ -199,17 +210,21 @@ export default function AnalysisPage() {
     setEvalLoading(true)
     Promise.all([
       variation.length > 0
-        ? evalPosition([...base, ...variation], varNext, game.boardSize)
+        ? evalPosition(variation, varNext, position.board, game.komi, controller.signal)
         : Promise.resolve(null),
       aiMoves.length > 0
-        ? evalPosition([...base, ...aiMoves], aiNext, game.boardSize)
+        ? evalPosition(aiMoves, aiNext, position.board, game.komi, controller.signal)
         : Promise.resolve(null),
     ])
-      .then(([v, a]) => { setVarEval(v); setAiEval(a) })
+      .then(([v, a]) => {
+        if (controller.signal.aborted) return
+        setVarEval(v)
+        setAiEval(a)
+      })
       .catch(() => { setVarEval(null); setAiEval(null) })
-      .finally(() => setEvalLoading(false))
+      .finally(() => { if (!controller.signal.aborted) setEvalLoading(false) })
     return () => controller.abort()
-  }, [tryMode, selectedMove, game, variation, pv, evalPosition, getNextColor])
+  }, [tryMode, position, game, variation, pv, nextColor])
 
   // Auto-generated 讲解 for the currently selected key point (mistake / good move).
   const narration = useMemo(() => {
@@ -238,24 +253,17 @@ export default function AnalysisPage() {
 
   // 一键全谱复盘：自动逐手推进，到终局自动停止。
   useEffect(() => {
-    if (!autoPlay || !game) return
+    if (!autoPlay || !game?.moves.length) return
     if (selectedMove == null) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setSelectedMove(1)
     }
-    const id = setInterval(() => {
-      setSelectedMove((prev) => {
-        const cur = prev ?? 0
-        if (cur >= game.moves.length) {
-          clearInterval(id)
-          setAutoPlay(false)
-          return cur
-        }
-        return cur + 1
-      })
+    const id = setTimeout(() => {
+      if (selectedMove != null && selectedMove >= game.moves.length) setAutoPlay(false)
+      else setSelectedMove((selectedMove ?? 0) + 1)
     }, 2200)
-    return () => clearInterval(id)
-  }, [autoPlay, game])
+    return () => clearTimeout(id)
+  }, [autoPlay, game, selectedMove])
 
   // 语音讲解：到达关键点时朗读。
   useEffect(() => {
@@ -291,7 +299,7 @@ export default function AnalysisPage() {
   }
 
   // Analyses are generated in the background (real KataGo is slow on CPU).
-  if (game.moves.length > 0 && game.analyses.length === 0) {
+  if (!game.recordSetup && game.moves.length >= 2 && game.moves.some(m => m.x >= 0) && game.analyses.length === 0) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-amber-50 to-orange-100 dark:from-gray-950 dark:to-gray-900">
         <div className="text-center">
@@ -351,6 +359,7 @@ export default function AnalysisPage() {
           </button>
           <button
             type="button"
+            disabled={game.moves.length === 0}
             onClick={() => setAutoPlay(p => !p)}
             className={autoPlay ? 'px-3 py-1.5 rounded-lg text-sm font-medium bg-emerald-600 text-white' : 'px-3 py-1.5 rounded-lg text-sm font-medium bg-muted text-muted-foreground hover:bg-emerald-100 dark:hover:bg-emerald-900/30'}
           >
@@ -382,7 +391,8 @@ export default function AnalysisPage() {
           <div className="space-y-6">
             {/* Replay board — synced with the chart + move list via selectedMove */}
             <GameReplay
-              moves={game.moves.map((m) => ({ x: m.x, y: m.y, color: m.color as 'black' | 'white' }))}
+              moves={game.moves}
+              recordSetup={game.recordSetup}
               boardSize={game.boardSize}
               currentMoveIndex={replayIndex}
               onMoveIndexChange={(i) => setSelectedMove(i === game.moves.length ? null : i)}
@@ -405,9 +415,7 @@ export default function AnalysisPage() {
                     <PVTree
                       candidates={pv.candidates}
                       source={pv.source}
-                      toMove={selectedMove > 0 && game.moves[selectedMove - 1]
-                        ? (game.moves[selectedMove - 1].color === 'black' ? 'white' : 'black')
-                        : 'black'}
+                      toMove={nextColor}
                     />
                   )}
                   {!pvLoading && !pv && (
@@ -432,15 +440,14 @@ export default function AnalysisPage() {
                   <div className="flex justify-center">
                     <VariationBoard
                       size={game.boardSize}
-                      base={game.moves.slice(0, selectedMove).map((m) => ({ x: m.x, y: m.y, color: m.color as 'black' | 'white' }))}
+                      base={baseStones}
                       variation={variation}
-                      nextColor={getNextColor()}
+                      nextColor={nextColor}
                       onPlace={(x, y) => {
                         const key = `${x},${y}`
-                        const baseSet = new Set(game.moves.slice(0, selectedMove).map((m) => `${m.x},${m.y}`))
-                        if (baseSet.has(key)) return
+                        if (position?.board[y]?.[x] !== 0) return
                         if (variation.some((v) => `${v.x},${v.y}` === key)) return
-                        const nc = variation.length % 2 === 0 ? getNextColor() : flipColor(getNextColor())
+                        const nc = variation.length % 2 === 0 ? nextColor : flipColor(nextColor)
                         setVariation((v) => [...v, { x, y, color: nc }])
                       }}
                     />
@@ -469,7 +476,7 @@ export default function AnalysisPage() {
                     <div className="p-3 rounded-lg bg-muted/60 text-center">
                       <div className="text-xs text-muted-foreground">你的变化（黑方胜率）</div>
                       <div className="text-xl font-bold tabular-nums">
-                        {varEval ? `${(toBlack(varEval.winrate, variation.length % 2 === 0 ? getNextColor() : flipColor(getNextColor())) * 100).toFixed(1)}%` : '—'}
+                        {varEval ? `${(toBlack(varEval.winrate, variation.length % 2 === 0 ? nextColor : flipColor(nextColor)) * 100).toFixed(1)}%` : '—'}
                       </div>
                       <div className="text-[11px] text-muted-foreground">
                         目差 {varEval ? varEval.scoreLead.toFixed(1) : '—'}
@@ -478,7 +485,7 @@ export default function AnalysisPage() {
                     <div className="p-3 rounded-lg bg-muted/60 text-center">
                       <div className="text-xs text-muted-foreground">AI 原谱（黑方胜率）</div>
                       <div className="text-xl font-bold tabular-nums">
-                        {aiEval ? `${(toBlack(aiEval.winrate, getNextColor()) * 100).toFixed(1)}%` : '—'}
+                        {aiEval ? `${(toBlack(aiEval.winrate, nextColor) * 100).toFixed(1)}%` : '—'}
                       </div>
                       <div className="text-[11px] text-muted-foreground">
                         目差 {aiEval ? aiEval.scoreLead.toFixed(1) : '—'}
@@ -488,8 +495,8 @@ export default function AnalysisPage() {
 
                   {varEval && aiEval && (
                     (() => {
-                      const yourWR = toBlack(varEval.winrate, variation.length % 2 === 0 ? getNextColor() : flipColor(getNextColor()))
-                      const aiWR = toBlack(aiEval.winrate, getNextColor())
+                      const yourWR = toBlack(varEval.winrate, variation.length % 2 === 0 ? nextColor : flipColor(nextColor))
+                      const aiWR = toBlack(aiEval.winrate, nextColor)
                       const delta = yourWR - aiWR
                       return (
                         <div className={`text-center text-sm font-medium ${delta >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>

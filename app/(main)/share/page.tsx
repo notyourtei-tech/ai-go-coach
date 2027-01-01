@@ -7,7 +7,7 @@ import {
   ArrowLeft, Share2, Loader2, Gamepad2, Brain, ExternalLink,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import Avatar from '@/components/Avatar'
 
 interface ShareItem {

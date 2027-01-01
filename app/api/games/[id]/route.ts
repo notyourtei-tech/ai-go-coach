@@ -1,3 +1,4 @@
+import { parseSGF, type RecordSetup } from '@/lib/sgf/parser'
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/security/auth'
 import { apiError, apiJson, enforceRateLimit } from '@/lib/security/api'
@@ -34,5 +35,15 @@ export async function GET(
     return apiError(403, 'Forbidden')
   }
 
-  return apiJson(game)
+  // Retain access to older games even if their original SGF was malformed.
+  let recordSetup: RecordSetup | undefined
+  if (game.sgfContent) {
+    try {
+      const { gameInfo } = parseSGF(game.sgfContent)
+      if (gameInfo.setup && gameInfo.boardSize === game.boardSize) {
+        recordSetup = { setup: gameInfo.setup, handicap: gameInfo.handicap }
+      }
+    } catch { /* fall back to the saved moves */ }
+  }
+  return apiJson({ ...game, recordSetup })
 }

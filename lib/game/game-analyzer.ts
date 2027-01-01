@@ -1,5 +1,5 @@
-import { Move, Player, CellValue, Point } from '@/types/game'
-import { GoRules } from './rules'
+import { Move, Player, CellValue } from '@/types/game'
+import { replayGame } from '../sgf/replay'
 
 export interface Weakness {
   category: string
@@ -35,28 +35,24 @@ const CATEGORY_LABELS: Record<string, { label: string; description: string }> = 
 export function analyzeGame(
   moves: Move[],
   boardSize: number,
-  playerColor: Player
+  playerColor: Player,
+  snapshots?: CellValue[][][]
 ): GameAnalysisResult {
   const weaknesses: Weakness[] = []
   const strengthCategories = new Set<string>()
 
   // Replay game to track state
-  const rules = new GoRules(boardSize)
+  const positions = snapshots ?? replayGame(moves, boardSize).boardSnapshots
   const boardHistory: CellValue[][][] = []
-  const capturedHistory: number[] = []
 
   // Track patterns
-  let openingMoves = 0
-  const overplays = 0
-  const missedCaptures = 0
   let badEndgame = 0
   let connectionIssues = 0
-  const badLifeDeath = 0
   let goodMoves = 0
 
   for (let i = 0; i < moves.length; i++) {
     const move = moves[i]
-    boardHistory.push(rules.getBoard().map(r => [...r]))
+    boardHistory.push(positions[i])
 
     if (move.x < 0) continue // pass
 
@@ -66,7 +62,6 @@ export function analyzeGame(
 
     // Analyze opening (first 30 moves on 19x19)
     if (moveNumber <= 30 && isPlayerMove) {
-      openingMoves++
       const analysis = analyzeOpeningMove(move, boardSize, boardHistory, i)
       if (!analysis.good) {
         if (!weaknesses.find(w => w.category === 'opening')) {
@@ -115,7 +110,7 @@ export function analyzeGame(
 
     // Analyze capture/capturing race
     if (isPlayerMove) {
-      const analysis = analyzeCapture(move, boardSize, boardHistory, i, moves)
+      const analysis = analyzeCapture(move, boardSize, boardHistory)
       if (analysis.missed) {
         if (!weaknesses.find(w => w.category === 'capture')) {
           weaknesses.push({
@@ -137,7 +132,7 @@ export function analyzeGame(
 
     // Analyze connection
     if (isPlayerMove) {
-      const analysis = analyzeConnection(move, boardSize, boardHistory, i)
+      const analysis = analyzeConnection(move, boardSize, boardHistory)
       if (!analysis.good) {
         connectionIssues++
         if (!weaknesses.find(w => w.category === 'connection')) {
@@ -158,10 +153,6 @@ export function analyzeGame(
       }
     }
 
-    // Apply move to track state
-    if (move.x >= 0) {
-      rules.placeStone(move.x, move.y, move.color)
-    }
   }
 
   // Analyze endgame (last 30% of moves)
@@ -170,7 +161,7 @@ export function analyzeGame(
     const move = moves[i]
     if (move.x < 0 || move.color !== playerColor) continue
 
-    const analysis = analyzeEndgameMove(move, boardSize, boardHistory, i, moves)
+    const analysis = analyzeEndgameMove(move, boardSize)
     if (!analysis.good) {
       badEndgame++
       if (!weaknesses.find(w => w.category === 'endgame')) {
@@ -237,7 +228,6 @@ function analyzeOpeningMove(
   history: CellValue[][][], index: number
 ): { good: boolean; reason: string } {
   const distFromCorner = Math.min(move.x, move.y, boardSize - 1 - move.x, boardSize - 1 - move.y)
-  const distFromEdge = Math.min(move.x, move.y, boardSize - 1 - move.x, boardSize - 1 - move.y)
 
   // First few moves should be in corners/edges
   if (index < 4 && distFromCorner > 5) {
@@ -274,7 +264,6 @@ function analyzeInfluenceMove(
   if (history.length === 0) return { good: true, reason: '' }
 
   const prevBoard = history[history.length - 1]
-  const colorNum = move.color === 'black' ? 1 : 2
 
   // Check if move is in center when there are important edge/corner areas
   const center = boardSize / 2
@@ -314,8 +303,7 @@ function analyzeInfluenceMove(
 
 function analyzeCapture(
   move: Move, boardSize: number,
-  history: CellValue[][][], index: number,
-  allMoves: Move[]
+  history: CellValue[][][],
 ): { missed: boolean; reason: string } {
   if (history.length === 0) return { missed: false, reason: '' }
 
@@ -376,7 +364,7 @@ function analyzeCapture(
 
 function analyzeConnection(
   move: Move, boardSize: number,
-  history: CellValue[][][], index: number
+  history: CellValue[][][]
 ): { good: boolean; reason: string } {
   if (history.length === 0) return { good: true, reason: '' }
 
@@ -386,14 +374,12 @@ function analyzeConnection(
   // Check if the move leaves a cutting point
   const dirs = [[0, 1], [0, -1], [1, 0], [-1, 0]]
   let friendlyAdjacent = 0
-  let emptyAdjacent = 0
 
   for (const [dx, dy] of dirs) {
     const nx = move.x + dx
     const ny = move.y + dy
     if (nx >= 0 && nx < boardSize && ny >= 0 && ny < boardSize) {
       if (prevBoard[ny][nx] === colorNum) friendlyAdjacent++
-      if (prevBoard[ny][nx] === 0) emptyAdjacent++
     }
   }
 
@@ -410,8 +396,6 @@ function analyzeConnection(
 
 function analyzeEndgameMove(
   move: Move, boardSize: number,
-  history: CellValue[][][], index: number,
-  allMoves: Move[]
 ): { good: boolean; reason: string } {
   // Simple heuristic: endgame moves should be on the edge/territory boundary
   const distFromEdge = Math.min(move.x, move.y, boardSize - 1 - move.x, boardSize - 1 - move.y)

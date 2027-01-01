@@ -1,7 +1,6 @@
 'use client'
 
 import { useState } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { AlertCircle, CheckCircle, Target, BookOpen, ArrowRight } from 'lucide-react'
 import type { GameAnalysisResult, Weakness } from '@/lib/game/game-analyzer'

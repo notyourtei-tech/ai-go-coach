@@ -11,7 +11,7 @@ import {
   User, Bot, Trophy, Stethoscope, Swords, Play, ChevronDown, Radio
 } from 'lucide-react'
 import { parseSGF, generateSGF, readSGFFromFile } from '@/lib/sgf/parser'
-import type { GameMode, CellValue } from '@/types/game'
+import type { GameMode } from '@/types/game'
 import type { KataGoAnalysisResult } from '@/lib/katago/wasm-client'
 import { LiveAnalyzer, type LiveDiagnosis, type LiveIssue } from '@/lib/game/live-analyzer'
 import { getHandicapStones, HANDICAP_KOMI } from '@/lib/game/handicap'
@@ -69,8 +69,8 @@ function PlayPageInner() {
   const [currentAnalysis, setCurrentAnalysis] = useState<AnalysisPanelResult | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
   const [deepAnalyzing, setDeepAnalyzing] = useState(false)
-  const [deepAvailable, setDeepAvailable] = useState(false)
-  const [leelaAvailable, setLeelaAvailable] = useState(false)
+  const [hasKataGo, setDeepAvailable] = useState(false)
+  const [hasLeela, setLeelaAvailable] = useState(false)
   const [gpu, setGpu] = useState(false)
   const [deepEnabled, setDeepEnabled] = useState(false)
   const [deepEngine, setDeepEngine] = useState<'katago' | 'leela'>('katago')
@@ -121,7 +121,7 @@ function PlayPageInner() {
   const [liveDiagnosis, setLiveDiagnosis] = useState<LiveDiagnosis | null>(null)
   const [recentIssues, setRecentIssues] = useState<LiveIssue[]>([])
   const liveAnalyzerRef = useRef<LiveAnalyzer | null>(null)
-  const prevBoardRef = useRef<CellValue[][] | null>(null)
+
   const diagnosisIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const [diagnosisVisible, setDiagnosisVisible] = useState(true)
 
@@ -148,7 +148,7 @@ function PlayPageInner() {
   }, [])
 
   const {
-    board, currentPlayer, moveHistory, capturedStones,
+    board, currentPlayer, moveHistory, capturedStones, boardSnapshots, recordSetup, loadRecord,
     gameMode: currentGameMode, gameStatus, consecutivePasses,
     blackScore, whiteScore, winner, aiThinking, rules: currentRules,
     gameAnalysis, practiceProblems,
@@ -158,6 +158,9 @@ function PlayPageInner() {
     analyzeCurrentGame, setShowDiagnosis, setPlayerStyle, setAIDifficulty,
   } = useGameStore()
 
+  // The remote engines only accept a move list, so use board-aware analysis for setup games.
+  const deepAvailable = hasKataGo && !recordSetup.setup?.length
+  const leelaAvailable = hasLeela && !recordSetup.setup?.length
   const playerColor = currentGameMode === 'pve-black' ? 'black' : 'white'
 
   // Adaptive cell size (uses windowWidth from top-level hook)
@@ -172,11 +175,11 @@ function PlayPageInner() {
     return Math.max(16, Math.min(raw, clampMax))
   }, [boardSize, windowWidth])
 
-  // Initialize live analyzer when game starts
+  const initialBoard = boardSnapshots[0]
+  // Initialize once per game, including replacement by an imported record.
   useEffect(() => {
     if (gameStatus === 'playing') {
       liveAnalyzerRef.current = new LiveAnalyzer(boardSize, playerColor)
-      prevBoardRef.current = board.map(r => [...r])
 
       // Periodic diagnosis update
       diagnosisIntervalRef.current = setInterval(() => {
@@ -197,7 +200,7 @@ function PlayPageInner() {
         clearInterval(diagnosisIntervalRef.current)
       }
     }
-  }, [gameStatus, boardSize, playerColor])
+  }, [gameStatus, boardSize, playerColor, initialBoard])
 
   // Analyze each player move
   useEffect(() => {
@@ -206,19 +209,14 @@ function PlayPageInner() {
     if (moveHistory.length === 0) return
 
     const lastMove = moveHistory[moveHistory.length - 1]
-    const prevBoard = prevBoardRef.current
+    const prevBoard = boardSnapshots[moveHistory.length - 1]
     if (!prevBoard) return
 
-    const currentBoard = board.map(r => [...r])
-
-    // Only analyze the player's own moves, but ALWAYS advance the baseline board
-    // so a player move is compared against the position that includes the AI's
-    // reply (otherwise missed-capture / self-atari checks use a stale board).
     if (lastMove && lastMove.color === playerColor && lastMove.x >= 0) {
       const newIssues = liveAnalyzerRef.current.analyzeMove(
         lastMove,
         prevBoard,
-        currentBoard,
+        board,
         moveHistory
       )
 
@@ -227,11 +225,9 @@ function PlayPageInner() {
         setLiveDiagnosis(liveAnalyzerRef.current.getDiagnosis())
       }
     }
+  }, [gameStatus, moveHistory, boardSnapshots, board, playerColor])
 
-    prevBoardRef.current = currentBoard
-  }, [moveHistory.length])
-
-  const startGame = (overrides?: { boardSize?: number; mode?: GameMode }) => {
+  const startGame = useCallback((overrides?: { boardSize?: number; mode?: GameMode }) => {
     const sz = overrides?.boardSize ?? boardSize
     const md = overrides?.mode ?? gameMode
     setPlayerStyle(null)
@@ -246,16 +242,15 @@ function PlayPageInner() {
     lastStrengthMoveRef.current = -1
     const stones = handicap > 1 ? getHandicapStones(sz, handicap) : []
     initializeGame(sz, komi, scoringRules, md, stones.length ? stones : undefined)
-    prevBoardRef.current = null
-  }
+  }, [boardSize, gameMode, setPlayerStyle, handicap, initializeGame, komi, scoringRules])
 
   const saveGame = async (): Promise<string | null> => {
     try {
       const moves = moveHistory
-      if (moves.length < 2) throw new Error('手数太少，无法保存')
+      if (moves.length < 2 && !recordSetup.setup?.length) throw new Error('手数太少，无法保存')
       const result = winner === 'black' ? 'B+R' : winner === 'white' ? 'W+R' : (winner === 'draw' ? 'Draw' : undefined)
       const sgfContent = generateSGF(moves, {
-        boardSize, komi, rules: currentRules, result,
+        ...recordSetup, boardSize, komi, rules: currentRules, result,
         blackPlayer: currentGameMode === 'pve-white' ? 'AI' : 'Human',
         whitePlayer: currentGameMode === 'pve-black' ? 'AI' : 'Human'
       })
@@ -311,30 +306,20 @@ function PlayPageInner() {
     try {
       const content = await readSGFFromFile(file)
       const { moves, gameInfo } = parseSGF(content)
-      if (!moves.length) throw new Error('SGF 中未找到有效着法')
-      if (![9, 13, 19].includes(gameInfo.boardSize)) throw new Error('仅支持 9、13 或 19 路棋盘')
-      if (moves.length > 1000) throw new Error('棋谱超过 1000 手')
+      loadRecord({ moves, gameInfo })
       const rules = gameInfo.rules === 'japanese' ? 'japanese' : 'chinese'
-      const previous = useGameStore.getState()
-      try {
-        initializeGame(gameInfo.boardSize, gameInfo.komi, rules, 'pvp')
-        for (const move of moves) {
-          const state = useGameStore.getState()
-          if (state.gameStatus !== 'playing') throw new Error('终局后仍有着法')
-          state.setCurrentPlayer(move.color)
-          if (move.x === -1) state.pass()
-          else if (!state.placeStone(move.x, move.y)) throw new Error(`第 ${move.moveNumber} 手无法落子`)
-        }
-      } catch (error) {
-        useGameStore.setState(previous)
-        throw error
-      }
+      setLiveDiagnosis(null)
+      setRecentIssues([])
+      setShowAnalysis(false)
+      setCurrentAnalysis(null)
+      winrateHistoryRef.current = []
+      setWinrateHistory([])
       setBoardSize(gameInfo.boardSize)
       setKomi(gameInfo.komi)
       setScoringRules(rules)
       setGameMode('pvp')
       setShowReplay(false)
-      alert(`成功加载 ${moves.length} 手棋`)
+      alert(moves.length ? `成功加载 ${moves.length} 手棋` : '成功加载摆子局面')
     } catch (error) {
       alert('SGF文件解析失败: ' + (error as Error).message)
     }
@@ -509,8 +494,7 @@ function PlayPageInner() {
       setGameMode(mode)
       setBoardSize(size)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [setAIDifficulty, startGame])
 
   // Live fast-eval + winrate ribbon: after every move, refresh the evaluation
   // (fast heuristic is instant) and record the winrate into the live ribbon.
@@ -543,7 +527,7 @@ function PlayPageInner() {
     hist.push({ move: moveNow, level: difficultyToLevel(next) })
     setStrengthHistory([...hist])
     lastStrengthMoveRef.current = moveNow
-  }, [autoStrength, gameStatus, currentGameMode, winrateHistory, moveHistory.length, aiDifficulty, setAIDifficulty])
+  }, [autoStrength, gameStatus, currentGameMode, winrateHistory, moveHistory, aiDifficulty, setAIDifficulty])
 
   useEffect(() => {
     if (focusParam === 'analysis' && gameStatus === 'playing' && !analyzing && !currentAnalysis) {
@@ -590,7 +574,7 @@ function PlayPageInner() {
       localStorage.setItem('interrupted-game', JSON.stringify(gameState))
       router.push(`/practice?from=play&category=${category}`)
     }
-  }, [boardSize, currentGameMode, aiDifficulty, currentRules, moveHistory.length, liveDiagnosis, router])
+  }, [boardSize, currentGameMode, aiDifficulty, currentRules, moveHistory.length, router])
 
   const handleSwitchDifficulty = () => {
     const currentIdx = DIFFICULTY_CYCLE.indexOf(aiDifficulty)
@@ -975,6 +959,7 @@ function PlayPageInner() {
               {showReplay && (
                 <GameReplay
                   moves={moveHistory}
+                  recordSetup={recordSetup}
                   boardSize={boardSize}
                   currentMoveIndex={replayMoveIndex}
                   onMoveIndexChange={setReplayMoveIndex}

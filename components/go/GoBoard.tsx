@@ -43,7 +43,8 @@ export default function GoBoard({
   const aiThinking = useGameStore(s => s.aiThinking)
   const boardThemeId = useGameStore(s => s.boardTheme)
 
-  const lastMove = moveHistory.length > 0 ? moveHistory[moveHistory.length - 1] : null
+  const last = moveHistory.at(-1)
+  const lastMove = last && board[last.y]?.[last.x] === (last.color === 'black' ? 1 : 2) ? last : null
   const starPoints = useMemo(() => STAR_POINTS[size] || [], [size])
   const boardPixelSize = (size - 1) * cellSize + cellSize * 2
   const boardTheme = useMemo(() => getBoardTheme(boardThemeId), [boardThemeId])
@@ -96,7 +97,7 @@ export default function GoBoard({
     // Clear any lingering animation when the last move is invalid/reset
     const raf = requestAnimationFrame(() => setAnimatingStone(null))
     return () => cancelAnimationFrame(raf)
-  }, [lastMove?.x, lastMove?.y, lastMove?.color, moveHistory.length])
+  }, [lastMove])
 
   // Draw board
   useEffect(() => {
@@ -282,7 +283,7 @@ export default function GoBoard({
         playInvalidMove()
       }
     }
-  }, [disabled, aiThinking, cellSize, size, onMove, capturedStones])
+  }, [disabled, aiThinking, cellSize, size, boardPixelSize, onMove, capturedStones])
 
   // Touch support for mobile — show a ghost preview while touching, place on lift.
   const cellFromTouch = useCallback((clientX: number, clientY: number): { x: number; y: number } | null => {

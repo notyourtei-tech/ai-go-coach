@@ -1,13 +1,12 @@
 'use client'
 
 import { useState, type CSSProperties } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import {
-  AlertCircle, Lightbulb, BookOpen, ArrowRight, Target,
+  AlertCircle, Lightbulb, ArrowRight, Target,
   TrendingUp, ChevronDown, ChevronUp, Activity, Zap, SkipForward
 } from 'lucide-react'
-import type { LiveDiagnosis, LiveIssue, PracticeSuggestion, WeaknessSummary } from '@/lib/game/live-analyzer'
+import type { LiveDiagnosis, LiveIssue } from '@/lib/game/live-analyzer'
 import { getCategoryIcon } from '@/lib/game/live-analyzer'
 
 interface LiveDiagnosisPanelProps {

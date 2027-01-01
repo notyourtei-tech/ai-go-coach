@@ -106,7 +106,9 @@ export default function GamesPage() {
     try {
       const content = await readSGFFromFile(file)
       const { moves, gameInfo } = parseSGF(content)
-      if (moves.length === 0) throw new Error('SGF 中未找到有效着法')
+      if (!moves.length && !gameInfo.setup?.some(node => node.points.length)) {
+        throw new Error('SGF 中未找到有效着法或摆子')
+      }
       const res = await fetch('/api/games', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -114,13 +116,13 @@ export default function GamesPage() {
           sgfContent: content,
           boardSize: gameInfo.boardSize,
           komi: gameInfo.komi,
-          rules: gameInfo.rules,
+          rules: gameInfo.rules === 'japanese' ? 'japanese' : 'chinese',
           result: gameInfo.result,
           moves: moves.map((m) => ({ x: m.x, y: m.y, color: m.color })),
         }),
       })
       if (!res.ok) throw new Error(`保存失败 (${res.status})`)
-      setImportMsg(`已导入 ${moves.length} 手的棋谱`)
+      setImportMsg(moves.length ? `已导入 ${moves.length} 手的棋谱` : '已导入摆子局面')
       load()
     } catch (err) {
       setImportMsg('导入失败: ' + (err instanceof Error ? err.message : String(err)))
@@ -231,7 +233,7 @@ export default function GamesPage() {
                       </span>
                     ) : (
                       <span className="text-[11px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                        待分析
+                        {g.moves.length ? '待分析' : '摆子局面'}
                       </span>
                     )}
                   </div>

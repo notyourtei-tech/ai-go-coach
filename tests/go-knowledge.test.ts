@@ -1,4 +1,4 @@
-import { CellValue, Player } from '@/types/game'
+import { CellValue } from '@/types/game'
 import { getJosekiResponses, getEmptyCornerMove } from '@/lib/game/joseki'
 import { getPreferredOpeningPoints } from '@/lib/game/player-styles'
 import { MCTSGoAI } from '@/lib/game/mcts-ai'

@@ -1,11 +1,9 @@
-import { defineConfig } from 'vitest/config'
-import tsconfigPaths from 'vite-tsconfig-paths'
-
-export default defineConfig({
-  plugins: [tsconfigPaths()],
+// Use Vite's built-in resolver for the path aliases in tsconfig.json.
+module.exports = {
+  resolve: { tsconfigPaths: true },
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
     globals: true,
   },
-})
+} satisfies import('vitest/config').ViteUserConfigExport

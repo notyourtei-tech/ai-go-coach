@@ -10,7 +10,7 @@ interface AnalysisConfig {
  * 这里生成示例数据用于演示
  */
 export async function analyzeGame(config: AnalysisConfig) {
-  const { gameId, analysisDepth = 'basic' } = config
+  const { gameId } = config
 
   // Get game with moves
   const game = await prisma.game.findUnique({

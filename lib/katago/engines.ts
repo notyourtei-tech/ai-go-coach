@@ -101,7 +101,6 @@ function leelaWeights() {
 }
 
 export function engineAvailable(id: EngineId): boolean {
-  const d = katagoDir()
   if (id === 'katago') {
     return existsSync(kataGoExe()) && existsSync(resolveKataGoModel())
   }

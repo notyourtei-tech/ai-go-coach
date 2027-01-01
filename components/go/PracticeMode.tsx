@@ -11,6 +11,7 @@ interface PracticeModeProps {
   problems: PracticeProblem[]
   currentIndex: number
   onNext: () => void
+  onAnswer?: (correct: boolean) => void
   onBack: () => void
 }
 
@@ -41,7 +42,7 @@ function praiseText(category: string) {
   }
 }
 
-export default function PracticeMode({ problems, currentIndex, onNext, onBack }: PracticeModeProps) {
+export default function PracticeMode({ problems, currentIndex, onNext, onBack, onAnswer }: PracticeModeProps) {
   const [showHint, setShowHint] = useState(false)
   const [showAnswer, setShowAnswer] = useState(false)
   const [placedStone, setPlacedStone] = useState<{ x: number; y: number } | null>(null)
@@ -211,9 +212,10 @@ export default function PracticeMode({ problems, currentIndex, onNext, onBack }:
       setPlacedStone({ x: gridX, y: gridY })
 
       const correct = problem.correctMoves.some(m => m.x === gridX && m.y === gridY)
+      if (isCorrect === null) onAnswer?.(correct)
       setIsCorrect(correct)
     }
-  }, [problem, showAnswer])
+  }, [problem, showAnswer, isCorrect, onAnswer])
 
   const handleNext = () => {
     setShowHint(false)

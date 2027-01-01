@@ -47,7 +47,7 @@ export default function OnlineBoard({
       arr.push({ x1: p, y1: pad, x2: p, y2: dim - pad })
     }
     return arr
-  }, [size, dim])
+  }, [size, dim, pad])
 
   return (
     <svg

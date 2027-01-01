@@ -201,7 +201,7 @@ class KataGoPool {
       winrate: info.winrate,
       visits: info.visits,
     }))
-    const [bestV, best] = entries[0]
+    const [, best] = entries[0]
     return { winrate: best.winrate, scoreLead: best.scoreLead, topMoves }
   }
 

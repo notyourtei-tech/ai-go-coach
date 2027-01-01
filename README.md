@@ -18,6 +18,12 @@ Choose **双人对弈** (local two-player), select 9×9 and press **开始对局
 
 The numbers show move order. The right diagram shows the two remaining black stones. Try **悔棋** (Undo) to see the position just before the capture.
 
+## Replay a two-stone handicap
+
+Save [handicap.sgf](examples/handicap.sgf) and use **导入 SGF** in the game library. Rewind to move zero. Two black stones are already on the board. Step forward once to see White play in the upper right. The full record has three moves.
+
+The [SGF reader](lib/sgf/parser.ts) handles black and white setup stones, empty points, rectangular ranges and the player to move. [Replay](lib/sgf/replay.ts) follows the first variation. Library exports retain the original file, including side variations. Setup games use the board-based heuristic for analysis.
+
 ## What happens after a move?
 
 1. [Go rules](lib/game/rules.ts) check legality, resolve captures and track ko.
@@ -32,7 +38,7 @@ Use Node.js 22.12+ and npm. The focused tests cover opening choices, captures an
 git clone https://github.com/notyourtei-tech/ai-go-coach.git
 cd ai-go-coach
 npm ci
-npm test -- tests/mcts-quality.test.ts
+npm test -- tests/mcts-quality.test.ts tests/sgf-setup.test.ts
 ```
 
 ## Local services

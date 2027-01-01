@@ -9,7 +9,6 @@ import { Volume2, VolumeX, X, Settings, Palette } from 'lucide-react'
 export default function SettingsPanel() {
   const [open, setOpen] = useState(false)
   const {
-    boardTheme, setBoardTheme,
     soundEnabled, setSoundEnabled,
     soundVolume, setSoundVolume,
   } = useGameStore()

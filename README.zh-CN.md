@@ -18,6 +18,12 @@
 
 左边是落子顺序，右边是提子后留下的两颗黑棋。点击**悔棋**，就能回到提子前的局面。
 
+## 试着回放一盘让二子棋
+
+保存 [handicap.sgf](examples/handicap.sgf)，在棋谱库点击 **导入 SGF**。把回放退到第 0 手，盘面上已经有两颗黑子。向前走一步，白棋落在右上角。两颗让子不计入手数，整份棋谱共三手。
+
+[SGF 解析器](lib/sgf/parser.ts)支持摆黑子、摆白子、清空交叉点、矩形范围和指定行棋方。[回放](lib/sgf/replay.ts)沿每处分支的第一条变化进行，从棋谱库导出时保留原文件中的其他分支。含摆子的棋谱使用基于实际盘面的启发式评估。
+
 ## 落子之后发生了什么
 
 1. [围棋规则模块](lib/game/rules.ts)判断落子是否合法，处理提子并记录劫点。
@@ -32,7 +38,7 @@
 git clone https://github.com/notyourtei-tech/ai-go-coach.git
 cd ai-go-coach
 npm ci
-npm test -- tests/mcts-quality.test.ts
+npm test -- tests/mcts-quality.test.ts tests/sgf-setup.test.ts
 ```
 
 ## 本地服务

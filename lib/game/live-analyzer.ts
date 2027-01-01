@@ -1,6 +1,5 @@
 import { Move, Player, CellValue } from '@/types/game'
 import { GoRules } from './rules'
-import type { Weakness, GameAnalysisResult } from './game-analyzer'
 
 export interface LiveDiagnosis {
   /** Overall assessment of current play */
@@ -299,8 +298,8 @@ export class LiveAnalyzer {
     if (distFromCenter < this.boardSize * 0.25 && totalMoves < this.boardSize * 1.5) {
       // Check if edges are empty
       const edges = [
-        { check: (x: number, _y: number) => x < 3, label: '左边' },
-        { check: (x: number, _y: number) => x > this.boardSize - 4, label: '右边' },
+        { check: (x: number) => x < 3, label: '左边' },
+        { check: (x: number) => x > this.boardSize - 4, label: '右边' },
         { check: (_x: number, y: number) => y < 3, label: '上边' },
         { check: (_x: number, y: number) => y > this.boardSize - 4, label: '下边' },
       ]
@@ -348,7 +347,6 @@ export class LiveAnalyzer {
     move: Move, boardBefore: CellValue[][], boardAfter: CellValue[][], totalMoves: number
   ): LiveIssue | null {
     const opponentNum: CellValue = this.playerColor === 'black' ? 2 : 1
-    const playerNum: CellValue = this.playerColor === 'black' ? 1 : 2
 
     // Check if opponent has a group with 1 liberty (in atari) that player missed
     const visited = new Set<string>()

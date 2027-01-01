@@ -160,7 +160,11 @@ export async function POST(request: Request) {
         ? body.moves.map((m) => ({ x: m.x, y: m.y, color: m.color }))
         : []
 
-    const key = cacheKey(boardSize, komi, color, moves, mode)
+    // The same moves may start from different SGF setups.
+    if (body.boardState && body.boardState.length > 4096) {
+      return NextResponse.json({ error: 'Board state too large' }, { status: 400 })
+    }
+    const key = cacheKey(boardSize, komi, color, moves, mode) + ':' + (body.boardState ?? '')
     const cached = cacheGet(key)
     if (cached) {
       return NextResponse.json({ success: true, cached: true, ...(cached as object) })

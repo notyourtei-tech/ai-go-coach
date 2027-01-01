@@ -1,6 +1,17 @@
-import { Move } from '@/types/game'
+import type { CellValue, Move, Player, Point } from '@/types/game'
 
-export interface SGFGameInfo {
+export interface SetupNode {
+  afterMove: number
+  points: (Point & { value: CellValue })[]
+  player?: Player
+}
+
+export interface RecordSetup {
+  setup?: SetupNode[]
+  handicap?: number
+}
+
+export interface SGFGameInfo extends RecordSetup {
   boardSize: number
   komi: number
   rules: string
@@ -83,6 +94,36 @@ function readMainLine(input: string): NodeProperties[] {
   return nodes
 }
 
+const setupProperties = [['AB', 1], ['AW', 2], ['AE', 0]] as const
+
+function readSetup(props: NodeProperties, afterMove: number, size: number): SetupNode {
+  if (props.B || props.W) throw new Error('SGF 同一节点不能同时摆子和落子')
+  const node: SetupNode = { afterMove, points: [] }
+  if (props.PL) {
+    const player = props.PL[0].trim()
+    if (props.PL.length !== 1 || !['B', 'W'].includes(player)) throw new Error('SGF 行棋方无效')
+    node.player = player === 'B' ? 'black' : 'white'
+  }
+  const seen = new Set<number>()
+  for (const [key, value] of setupProperties) {
+    for (const range of props[key] ?? []) {
+      const coords = range.trim().split(':')
+      const first = sgfCoordinateToPoint(coords[0], size)
+      const last = sgfCoordinateToPoint(coords[1] ?? coords[0], size)
+      if (coords.length > 2 || first.x > last.x || first.y > last.y) throw new Error('SGF 摆子范围无效')
+      for (let y = first.y; y <= last.y; y++) {
+        for (let x = first.x; x <= last.x; x++) {
+          const id = y * size + x
+          if (seen.has(id)) throw new Error('SGF 同一节点的摆子坐标重复')
+          seen.add(id)
+          node.points.push({ x, y, value })
+        }
+      }
+    }
+  }
+  return node
+}
+
 export function parseSGF(sgfContent: string): {
   moves: ParsedMove[]
   gameInfo: SGFGameInfo
@@ -102,9 +143,23 @@ export function parseSGF(sgfContent: string): {
     result: root.RE?.[0],
     date: root.DT?.[0],
   }
+  if (root.HA) {
+    const handicap = Number(root.HA[0])
+    if (root.HA.length !== 1 || !Number.isInteger(handicap) || handicap < 0 || handicap > boardSize ** 2) {
+      throw new Error('SGF 让子数无效')
+    }
+    gameInfo.handicap = handicap
+  }
+  let expandedPoints = 0
   const moves: ParsedMove[] = []
   for (const props of nodes) {
-    if (props.AB || props.AW || props.AE) throw new Error('暂不支持包含摆子设置的 SGF')
+    if (props.AB || props.AW || props.AE || props.PL) {
+      const node = readSetup(props, moves.length, boardSize)
+      expandedPoints += node.points.length
+      if (expandedPoints > 50000) throw new Error('SGF 摆子数量超出限制')
+      gameInfo.setup ??= []
+      gameInfo.setup.push(node)
+    }
     const values = props.B ?? props.W
     if (!values) continue
     if ((props.B && props.W) || values.length !== 1) throw new Error('SGF 单个节点只能有一手棋')
@@ -158,14 +213,7 @@ function pointToSGFCoordinate(x: number, y: number): string {
  */
 export function generateSGF(
   moves: Move[],
-  gameInfo: {
-    boardSize: number
-    komi: number
-    rules: string
-    blackPlayer?: string
-    whitePlayer?: string
-    result?: string
-  }
+  gameInfo: SGFGameInfo
 ): string {
   let sgf = '(;GM[1]FF[4]' // Go game, SGF version 4
   
@@ -187,14 +235,32 @@ export function generateSGF(
   sgf += `DT[${new Date().toISOString().split('T')[0]}]`
   sgf += 'AP[Go Sensei AI:1.0]'
   
-  // 添加落子
-  moves.forEach((move) => {
+  if (gameInfo.handicap != null) sgf += `HA[${gameInfo.handicap}]`
+  const setup = gameInfo.setup ?? []
+  let cursor = 0
+  function writeSetup(afterMove: number) {
+    while (setup[cursor]?.afterMove === afterMove) {
+      if (afterMove || cursor) sgf += ';'
+      const { points, player } = setup[cursor++]
+      for (const [key, value] of setupProperties) {
+        const matching = points.filter(p => p.value === value)
+        if (matching.length) {
+          sgf += key + matching.map(p => `[${pointToSGFCoordinate(p.x, p.y)}]`).join('')
+        }
+      }
+      if (player) sgf += player === 'black' ? 'PL[B]' : 'PL[W]'
+    }
+  }
+
+  writeSetup(0)
+  moves.forEach((move, index) => {
     const coord = move.x === -1 && move.y === -1 ? '' : pointToSGFCoordinate(move.x, move.y)
     if (move.color === 'black') {
       sgf += `;B[${coord}]`
     } else {
       sgf += `;W[${coord}]`
     }
+    writeSetup(index + 1)
   })
   
   sgf += ')'

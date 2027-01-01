@@ -1,3 +1,5 @@
+import type { parseSGF, RecordSetup } from '@/lib/sgf/parser'
+import { replayGame } from '@/lib/sgf/replay'
 import { create } from 'zustand'
 import { GoRules } from '@/lib/game/rules'
 import { MCTSGoAI, HeuristicAI, MasterAI } from '@/lib/game/mcts-ai'
@@ -27,6 +29,8 @@ interface GameStore extends GameState {
   boardTheme: string
   soundEnabled: boolean
   soundVolume: number
+  recordSetup: RecordSetup
+  loadRecord: (record: ReturnType<typeof parseSGF>) => void
   // Actions
   initializeGame: (
     boardSize: number,
@@ -326,6 +330,30 @@ export const useGameStore = create<GameStore>((set, get) => ({
   soundEnabled: (() => { loadSoundSettings(); return true })(),
   soundVolume: 0.5,
 
+  recordSetup: {},
+  loadRecord: ({ moves, gameInfo }) => {
+    const { boardSize, komi, setup, handicap } = gameInfo
+    if (![9, 13, 19].includes(boardSize)) throw new Error('仅支持 9、13 或 19 路棋盘')
+    if (moves.length > 1000) throw new Error('棋谱超过 1000 手')
+    if (!moves.length && !setup?.some(node => node.points.length)) throw new Error('SGF 中未找到有效着法或摆子')
+    const rules = gameInfo.rules === 'japanese' ? 'japanese' : 'chinese'
+    const recordSetup = { setup, handicap }
+    // Validate the entire main line before changing the running game or cancelling its AI.
+    const position = replayGame(moves, boardSize, recordSetup, true)
+    const ended = position.consecutivePasses >= 2
+    const scores = ended ? scoreForRules(rules, position.board, komi, position.capturedStones) : null
+    const timer = get().aiTimerId
+    if (timer) clearTimeout(timer)
+    set({
+      ...position, recordSetup, boardSize, komi, rules, moveHistory: moves,
+      gameMode: 'pvp', gameStatus: ended ? 'ended' : 'playing',
+      blackScore: scores?.black ?? 0, whiteScore: scores?.white ?? 0,
+      winner: !scores ? null : scores.black === scores.white ? 'draw' : scores.black > scores.white ? 'black' : 'white',
+      aiThinking: false, aiTimerId: null, gameAnalysis: null, practiceProblems: [], showDiagnosis: false,
+      selectedPlayerStyle: null,
+    })
+  },
+
   initializeGame: (boardSize, komi, rules, mode = 'pve-black', handicap) => {
     const initialBoard = createInitialBoard(boardSize)
     // Place handicap stones directly on the board (no turn alternation).
@@ -340,6 +368,13 @@ export const useGameStore = create<GameStore>((set, get) => ({
       ? (handicap[0].color === 'black' ? 'white' : 'black')
       : 'black'
     set({
+      recordSetup: handicap?.length ? {
+        handicap: handicap.length,
+        setup: [{
+          afterMove: 0, player: firstPlayer,
+          points: handicap.map(({ x, y, color }) => ({ x, y, value: color === 'black' ? 1 : 2 })),
+        }],
+      } : {},
       board: deepCopyBoard(initialBoard),
       currentPlayer: firstPlayer,
       moveHistory: [],
@@ -411,7 +446,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
   undo: () => {
     const state = get()
-    const { moveHistory, boardSize, gameMode, boardSnapshots } = state
+    const { moveHistory, boardSize, gameMode, recordSetup } = state
 
     if (moveHistory.length === 0 || state.gameStatus !== 'playing') return false
     if (state.aiThinking) return false
@@ -420,36 +455,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (gameMode !== 'pvp' && moveHistory.length >= 2) undoCount = 2
 
     const newHistory = moveHistory.slice(0, -undoCount)
-    const targetIndex = newHistory.length
-    const targetBoard = boardSnapshots[targetIndex] || createInitialBoard(boardSize)
-
-    let capturedBlack = 0, capturedWhite = 0
-    let lastKoPoint: Point | null = null
-    const replayEngine = new GoRules(boardSize)
-    replayEngine.loadState(boardSnapshots[0] ?? createInitialBoard(boardSize))
-    for (const move of newHistory) {
-      if (move.x === -1 && move.y === -1) {
-        lastKoPoint = null
-        continue
-      }
-      const result = replayEngine.placeStone(move.x, move.y, move.color)
-      if (move.color === 'black') capturedBlack += result.captured.length
-      else capturedWhite += result.captured.length
-      lastKoPoint = result.koPoint
+    const remaining = {
+      ...recordSetup, setup: recordSetup.setup?.filter(node => node.afterMove <= newHistory.length),
     }
-
-    const lastPlayer = newHistory.length > 0
-      ? (newHistory[newHistory.length - 1].color === 'black' ? 'white' : 'black')
-      : 'black'
-
     set({
-      board: deepCopyBoard(targetBoard),
-      currentPlayer: lastPlayer,
-      moveHistory: newHistory,
-      capturedStones: { black: capturedBlack, white: capturedWhite },
-      koPoint: lastKoPoint,
-      consecutivePasses: newHistory.at(-1)?.x === -1 ? 1 : 0,
-      boardSnapshots: boardSnapshots.slice(0, targetIndex + 1),
+      ...replayGame(newHistory, boardSize, remaining),
+      moveHistory: newHistory, recordSetup: remaining,
     })
 
     return true
@@ -513,6 +524,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (timerId) clearTimeout(timerId)
 
     set({
+      recordSetup: {},
       board: createInitialBoard(get().boardSize),
       currentPlayer: 'black',
       moveHistory: [],
@@ -556,6 +568,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
 
     const timerId = setTimeout(async () => {
       const currentState = get()
+      if (currentState.aiTimerId !== timerId) return
       if (currentState.gameStatus !== 'playing') {
         set({ aiThinking: false, aiTimerId: null })
         return
@@ -594,7 +607,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
         // AI_HAS_GPU=1）时，才请求 KataGo 以启用「真·段位」human-SL 模仿。
         const useBackend = process.env.NEXT_PUBLIC_AI_USE_BACKEND === '1'
 
-        if (useBackend) {
+        if (useBackend && !currentState.recordSetup.setup?.length) {
           try {
             const moves = currentState.moveHistory.map(m => ({
               x: m.x, y: m.y, color: m.color as 'black' | 'white'
@@ -649,6 +662,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         }
       }
 
+      // An import or restart may have replaced the game while the worker was thinking.
+      if (get().aiTimerId !== timerId) return
       // Release the guard before applying the move.
       set({ aiThinking: false })
 
@@ -692,7 +707,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return
     }
 
-    const analysis = analyzeGame(state.moveHistory, state.boardSize, playerColor)
+    const analysis = analyzeGame(state.moveHistory, state.boardSize, playerColor, state.boardSnapshots)
     const problems = generateProblems(analysis.weaknesses, 3)
 
     set({

@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/security/auth'
-import { apiError, apiJson, enforceRateLimit } from '@/lib/security/api'
+import { apiError, apiJson } from '@/lib/security/api'
 import { reportError } from '@/lib/observability/report'
 import { canManageFriendship } from '@/lib/social/relations'
 

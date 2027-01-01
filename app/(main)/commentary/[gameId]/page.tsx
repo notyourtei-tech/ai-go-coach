@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import BackButton from '@/components/BackButton'
+import type { RecordSetup } from '@/lib/sgf/parser'
 import GameReplay from '@/components/go/GameReplay'
 import WinrateChart from '@/components/go/WinrateChart'
 import CommentatorPanel from '@/components/go/CommentatorPanel'
@@ -37,6 +38,7 @@ interface Game {
   id: string
   boardSize: number
   moves: Move[]
+  recordSetup?: RecordSetup
   analyses: Analysis[]
 }
 
@@ -144,7 +146,7 @@ export default function CommentaryPage() {
   }
 
   // 逐手复盘仍在后台生成（与 AI 分析报告同机制）。
-  if (total > 0 && game.analyses.length === 0) {
+  if (!game.recordSetup && total >= 2 && game.moves.some(m => m.x >= 0) && game.analyses.length === 0) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-amber-50 to-orange-100 dark:from-gray-950 dark:to-gray-900">
         <div className="text-center">
@@ -161,7 +163,7 @@ export default function CommentaryPage() {
     )
   }
 
-  if (total === 0) {
+  if (total === 0 && !game.recordSetup) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-amber-50 to-orange-100 dark:from-gray-950 dark:to-gray-900">
         <div className="text-center">
@@ -200,6 +202,7 @@ export default function CommentaryPage() {
           {/* 左：棋盘 + 解说控制 */}
           <div className="lg:col-span-2 space-y-4">
             <GameReplay
+              recordSetup={game.recordSetup}
               moves={game.moves.map((m) => ({ x: m.x, y: m.y, color: m.color as 'black' | 'white' }))}
               boardSize={game.boardSize}
               currentMoveIndex={cursor}

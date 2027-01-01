@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { getJosekiResponses, getEmptyCornerMove, findBestCapture } from '@/lib/game/joseki'
 import { GoRules } from '@/lib/game/rules'
-import type { CellValue, Player } from '@/types/game'
+import type { CellValue } from '@/types/game'
 
 function emptyBoard(size: number): CellValue[][] {
   return Array.from({ length: size }, () => Array.from({ length: size }, () => 0 as CellValue))

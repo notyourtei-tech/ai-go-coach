@@ -1,3 +1,6 @@
+import { parseSGF } from '@/lib/sgf/parser'
+import { replayGame } from '@/lib/sgf/replay'
+import type { CellValue } from '@/types/game'
 import { prisma } from '@/lib/prisma'
 import { analyzeGameWithKataGo } from '@/lib/katago/engines'
 import { DIFFICULTY_ORDER } from '@/lib/game/ranking'
@@ -41,10 +44,10 @@ function heuristicGameAnalyses(
   moves: { x: number; y: number; color: string }[],
   boardSize: number,
   komi: number,
+  snapshots?: CellValue[][][],
 ): PerMoveAnalysis[] {
   const N = boardSize
-  const board: number[][] = Array.from({ length: N }, () => Array(N).fill(0))
-  const recs = moves.filter((m) => m.x >= 0)
+  let board: number[][] = Array.from({ length: N }, () => Array(N).fill(0))
 
   const influence = () => {
     const infl: number[][] = Array.from({ length: N }, () => Array(N).fill(0))
@@ -68,9 +71,11 @@ function heuristicGameAnalyses(
   }
 
   const out: PerMoveAnalysis[] = []
-  for (let i = 0; i < recs.length; i++) {
-    const m = recs[i]
-    board[m.y][m.x] = m.color === 'black' ? 1 : 2
+  for (let i = 0; i < moves.length; i++) {
+    const m = moves[i]
+    if (m.x < 0) continue
+    if (snapshots) board = snapshots[i + 1]
+    else board[m.y][m.x] = m.color === 'black' ? 1 : 2
     const infl = influence()
     let territoryLead = 0 // black - white (empty-point influence)
     let black = 0
@@ -89,7 +94,7 @@ function heuristicGameAnalyses(
     const moverWinrate = m.color === 'black' ? winrateBlack : 1 - winrateBlack
     const gtp = `${GTP_LETTERS[m.x]}${N - m.y}`
     out.push({
-      moveNumber: i + 1,
+      moveNumber: out.length + 1,
       winrate: moverWinrate,
       scoreLead: +(leadBlack).toFixed(2),
       recommendation: gtp,
@@ -104,14 +109,15 @@ async function generateAnalyses(
   moves: { x: number; y: number; color: string; timestamp?: number }[],
   boardSize: number,
   komi: number,
+  snapshots?: CellValue[][][],
 ) {
-  if (moves.length < 2) return
+  if (moves.length < 2 && !snapshots) return
 
   let perMove: PerMoveAnalysis[] = []
   let analysisSource: 'neural' | 'heuristic' = 'heuristic'
   // Real neural analysis is opt-in via REAL_ANALYSIS=1 (GPU / patience). On CPU
   // we use the fast heuristic so the report is always available immediately.
-  if (process.env.REAL_ANALYSIS === '1') {
+  if (!snapshots && process.env.REAL_ANALYSIS === '1') {
     const recs = moves
       .filter((m) => m.x >= 0)
       .map((m) => ({ x: m.x, y: m.y, color: m.color as 'black' | 'white' }))
@@ -135,7 +141,7 @@ async function generateAnalyses(
     }
   }
   if (perMove.length === 0) {
-    perMove = heuristicGameAnalyses(moves, boardSize, komi)
+    perMove = heuristicGameAnalyses(moves, boardSize, komi, snapshots)
     analysisSource = 'heuristic'
   }
 
@@ -233,6 +239,24 @@ export async function POST(request: Request) {
       return apiError(400, 'Too many moves (max 1000)')
     }
 
+    const moveList = Array.isArray(moves) ? (moves as Record<string, unknown>[]) : []
+    let snapshots: CellValue[][][] | undefined
+    if (typeof sgfContent === 'string' && sgfContent) {
+      try {
+        const parsed = parseSGF(sgfContent)
+        if (parsed.gameInfo.setup?.length) {
+          const size = parsed.gameInfo.boardSize
+          const matches = size === Number(boardSize ?? 19) && parsed.moves.length === moveList.length &&
+            parsed.moves.every(({ x, y, color }, i) =>
+              x === moveList[i]?.x && y === moveList[i]?.y && color === moveList[i]?.color)
+          if (!matches) return apiError(400, 'SGF position and move list disagree')
+          snapshots = replayGame(parsed.moves, size, parsed.gameInfo, true).boardSnapshots
+        }
+      } catch {
+        return apiError(400, 'Invalid SGF position or moves')
+      }
+    }
+
     const game = await prisma.game.create({
       data: {
         userId,
@@ -251,7 +275,6 @@ export async function POST(request: Request) {
       },
     })
 
-    const moveList = Array.isArray(moves) ? (moves as Record<string, unknown>[]) : []
     if (moveList.length > 0) {
       await prisma.move.createMany({
         data: moveList.map((move, index) => {
@@ -274,7 +297,7 @@ export async function POST(request: Request) {
     // saving returns immediately — on a CPU-only box a full game analysis
     // can take minutes. The /games list and /analysis/[id] reflect the
     // generated data once it is ready.
-    if (moveList.length >= 2) {
+    if (moveList.length >= 2 || (snapshots && moveList.length)) {
       void generateAnalyses(
         game.id,
         moveList.map((m) => ({
@@ -284,6 +307,7 @@ export async function POST(request: Request) {
         })),
         clampNum(boardSize, 9, 19, 19),
         clampNum(komi, 0, 20, 7.5),
+        snapshots,
       ).catch(() => {})
     }
 

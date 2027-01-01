@@ -352,6 +352,8 @@ export class MCTSGoAI {
       // 仅对"气紧"的块做真·死活求解（局部、快）。
       const urgent = groups.filter((g) => g.libertyCount <= 3).slice(0, 8)
       for (const g of urgent) {
+        // Only the first legal kill and save are used. Skip solved sides.
+        if (g.color === oppNum ? kill : save) continue
         const res = analyzeLifeDeath(board, g.stones[0])
         const mv = res.bestMove
         if (!mv) continue

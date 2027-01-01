@@ -18,6 +18,12 @@
 
 左の数字は着手順、右は黒石が 2 個残った盤面です。**悔棋**（待った）を押すと、白石を取る直前の形に戻せます。
 
+## 二子局を再生する
+
+[handicap.sgf](examples/handicap.sgf) を保存し、棋譜一覧の **导入 SGF** から読み込みます。初手の前まで戻すと、黒の置き石が二つ見えます。一手進めると白が右上に打ちます。置き石は手数に含まれず、全体で三手です。
+
+[SGF の読み込み](lib/sgf/parser.ts)では黒石・白石の配置、石の除去、矩形範囲、手番の指定に対応しています。[再生](lib/sgf/replay.ts)では各分岐の最初の変化をたどります。棋譜一覧からは変化図を含む元ファイルを書き出せます。置き石を含む棋譜には、盤面に基づく簡易評価を使います。
+
 ## 一手を打ってからの処理
 
 1. [ルール処理](lib/game/rules.ts) が着手の可否を判定し、取った石とコウの状態を管理します。
@@ -32,7 +38,7 @@ Node.js 22.12 以上と npm を使います。序盤の着手、石を取れる�
 git clone https://github.com/notyourtei-tech/ai-go-coach.git
 cd ai-go-coach
 npm ci
-npm test -- tests/mcts-quality.test.ts
+npm test -- tests/mcts-quality.test.ts tests/sgf-setup.test.ts
 ```
 
 ## ローカル環境

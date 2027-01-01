@@ -8,10 +8,12 @@ import {
   RotateCcw
 } from 'lucide-react'
 import type { Move } from '@/types/game'
-import { GoRules } from '@/lib/game/rules'
+import { replayGame } from '@/lib/sgf/replay'
+import type { RecordSetup } from '@/lib/sgf/parser'
 
 interface GameReplayProps {
   moves: Move[]
+  recordSetup?: RecordSetup
   boardSize: number
   currentMoveIndex: number
   onMoveIndexChange: (index: number) => void
@@ -27,7 +29,7 @@ const STAR_POINTS: Record<number, [number, number][]> = {
 
 const CELL_SIZE = 24
 
-export default function GameReplay({ moves, boardSize, currentMoveIndex, onMoveIndexChange, controls = true }: GameReplayProps) {
+export default function GameReplay({ moves, recordSetup, boardSize, currentMoveIndex, onMoveIndexChange, controls = true }: GameReplayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [speed, setSpeed] = useState(1) // moves per second
@@ -35,15 +37,11 @@ export default function GameReplay({ moves, boardSize, currentMoveIndex, onMoveI
 
   const starPoints = useMemo(() => STAR_POINTS[boardSize] || [], [boardSize])
 
-  // Compute board state at current move
-  const boardState = useMemo(() => {
-    const rules = new GoRules(boardSize)
-    const activeMoves = moves.slice(0, currentMoveIndex).filter(m => m.x >= 0)
-    for (const move of activeMoves) {
-      rules.placeStone(move.x, move.y, move.color)
-    }
-    return rules.getBoard()
-  }, [moves, currentMoveIndex, boardSize])
+  const snapshots = useMemo(
+    () => replayGame(moves, boardSize, recordSetup).boardSnapshots,
+    [moves, boardSize, recordSetup],
+  )
+  const boardState = snapshots[currentMoveIndex] ?? snapshots[0]
 
   // Get the last move
   const lastMove = useMemo(() => {
@@ -130,7 +128,7 @@ export default function GameReplay({ moves, boardSize, currentMoveIndex, onMoveI
     })
 
     // Last move marker
-    if (lastMove && lastMove.x >= 0) {
+    if (lastMove && lastMove.x >= 0 && boardState[lastMove.y]?.[lastMove.x] === (lastMove.color === 'black' ? 1 : 2)) {
       const cx = padding + lastMove.x * CELL_SIZE
       const cy = padding + lastMove.y * CELL_SIZE
       ctx.fillStyle = lastMove.color === 'black' ? '#fff' : '#000'
@@ -142,7 +140,7 @@ export default function GameReplay({ moves, boardSize, currentMoveIndex, onMoveI
     // Move numbers for last few moves
     const lastMoves = moves.slice(Math.max(0, currentMoveIndex - 5), currentMoveIndex)
     lastMoves.forEach((m, i) => {
-      if (m.x < 0) return
+      if (m.x < 0 || boardState[m.y]?.[m.x] !== (m.color === 'black' ? 1 : 2)) return
       const cx = padding + m.x * CELL_SIZE
       const cy = padding + m.y * CELL_SIZE
       ctx.fillStyle = m.color === 'black' ? '#ccc' : '#333'

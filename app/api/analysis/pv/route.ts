@@ -4,7 +4,6 @@ import {
   analyzeWithLeela,
   type MoveRec,
   type TopMove,
-  engineAvailable,
 } from '@/lib/katago/engines'
 import { kataGoPool } from '@/lib/katago/pool'
 import { GoRules } from '@/lib/game/rules'
@@ -107,7 +106,7 @@ function simulateWithPV(boardState: string, boardSize: number, komi: number, col
 
   let blackCount = 0
   let whiteCount = 0
-  board.forEach((row, y) => row.forEach((cell, x) => {
+  board.forEach(row => row.forEach(cell => {
     if (cell === 1) blackCount++
     else if (cell === 2) whiteCount++
   }))
