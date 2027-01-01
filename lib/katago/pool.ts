@@ -1,15 +1,8 @@
 import { spawn, type ChildProcess } from 'child_process'
-import path from 'path'
-import { existsSync } from 'fs'
-import { resolveKataGoModel, type MoveRec, type AnalyzeResult, type TopMove, GTP_LETTERS } from './engines'
-
-const katagoDir = () => path.resolve(/*turbopackIgnore: true*/ process.cwd(), 'katago')
-function kataGoExe(): string {
-  return process.env.KATAGO_PATH || path.join(katagoDir(), 'katago.exe')
-}
-function kataGoConfig(): string {
-  return process.env.KATAGO_CONFIG || path.join(katagoDir(), 'gtp_example.cfg')
-}
+import {
+  engineAvailable, katagoDir, kataGoExe, kataGoConfig, resolveKataGoModel,
+  type MoveRec, type AnalyzeResult, type TopMove, GTP_LETTERS,
+} from './engines'
 
 export interface AnalyzeOpts {
   boardSize: number
@@ -64,7 +57,7 @@ class KataGoPool {
   private idleMs = 5 * 60 * 1000
 
   get available(): boolean {
-    return existsSync(kataGoExe()) && existsSync(resolveKataGoModel())
+    return engineAvailable('katago')
   }
 
   private ensureChild(): ChildProcess | null {

@@ -22,9 +22,6 @@
     "db:seed": "ts-node prisma/seed.ts",
     "db:studio": "prisma studio"
   },
-  "prisma": {
-    "seed": "ts-node prisma/seed.ts"
-  },
   "dependencies": {
     "@prisma/client": "^6.19.3",
     "@radix-ui/react-dialog": "^1.1.17",
@@ -50,6 +47,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/ws": "^8.5.13",
+    "dotenv": "^16.6.1",
     "eslint": "^9",
     "eslint-config-next": "16.5.3",
     "prisma": "^6.19.3",

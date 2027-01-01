@@ -13,7 +13,7 @@ import { existsSync } from 'fs'
  *   weights file to run (and a GPU to be practical on this CPU-only box).
  */
 
-const katagoDir = () => path.resolve(process.cwd(), 'katago')
+export const katagoDir = () => path.join(process.cwd(), 'katago')
 
 export type EngineId = 'katago' | 'leela'
 
@@ -54,10 +54,10 @@ export function gtpToXY(vertex: string, boardSize: number): { x: number; y: numb
   return { x: col, y }
 }
 
-function kataGoExe() {
+export function kataGoExe() {
   return process.env.KATAGO_PATH || path.join(katagoDir(), 'katago.exe')
 }
-function kataGoConfig() {
+export function kataGoConfig() {
   return process.env.KATAGO_CONFIG || path.join(katagoDir(), 'gtp_example.cfg')
 }
 export function resolveKataGoModel(strength?: 'fast' | 'strong'): string {
@@ -100,11 +100,18 @@ function leelaWeights() {
   return process.env.LEELA_WEIGHTS || path.join(katagoDir(), 'leela-zero', 'weights.txt.gz')
 }
 
-export function engineAvailable(id: EngineId): boolean {
+// Check host-provided paths separately from files under the packaged katago directory.
+// This keeps the build's file tracer scoped to the bundled assets.
+export function engineAvailable(id: EngineId, strength?: 'fast' | 'strong'): boolean {
   if (id === 'katago') {
-    return existsSync(kataGoExe()) && existsSync(resolveKataGoModel())
+    const exe = process.env.KATAGO_PATH
+    const model = process.env.KATAGO_MODEL
+    if (!(exe ? existsSync(exe) : existsSync(path.join(katagoDir(), 'katago.exe')))) return false
+    if (strength === 'strong' && existsSync(path.join(katagoDir(), 'model.bin'))) return true
+    return model ? existsSync(model) : existsSync(path.join(katagoDir(), 'model-small.bin.gz'))
   }
-  return existsSync(leelaExe()) && existsSync(leelaWeights())
+  const weights = process.env.LEELA_WEIGHTS
+  return existsSync(leelaExe()) && (weights ? existsSync(weights) : existsSync(path.join(katagoDir(), 'leela-zero', 'weights.txt.gz')))
 }
 
 interface SessionResult {
@@ -272,7 +279,7 @@ export async function analyzeWithKataGo(opts: {
 }): Promise<AnalyzeResult | null> {
   const exe = kataGoExe()
   const model = resolveKataGoModel(opts.strength)
-  if (!existsSync(exe) || !existsSync(model)) return null
+  if (!engineAvailable('katago', opts.strength)) return null
 
   const commands = [
     ...boardCommands(opts.moves, opts.boardSize, opts.komi),
@@ -316,7 +323,7 @@ export async function genmoveWithKataGo(opts: {
   const exe = kataGoExe()
   const model = resolveKataGoModel(opts.strength)
   const humanModel = opts.humanProfile ? resolveHumanModel() : null
-  if (!existsSync(exe) || !existsSync(model)) return null
+  if (!engineAvailable('katago', opts.strength)) return null
 
   const commands = [
     ...boardCommands(opts.moves, opts.boardSize, opts.komi),
@@ -372,7 +379,7 @@ export async function analyzeGameWithKataGo(opts: {
 }): Promise<GameAnalysisRow[]> {
   const exe = kataGoExe()
   const model = resolveKataGoModel(opts.strength)
-  if (!existsSync(exe) || !existsSync(model)) return []
+  if (!engineAvailable('katago', opts.strength)) return []
 
   const commands = [`boardsize ${opts.boardSize}`, `komi ${opts.komi}`, 'clear_board']
   for (const m of opts.moves) commands.push(`play ${m.color} ${moveToGTP(m, opts.boardSize)}`)
@@ -418,7 +425,7 @@ export async function genmoveWithLeela(opts: {
 }): Promise<string | null> {
   const exe = leelaExe()
   const weights = leelaWeights()
-  if (!existsSync(exe) || !existsSync(weights)) return null
+  if (!engineAvailable('leela')) return null
 
   const commands = [
     ...boardCommands(opts.moves, opts.boardSize, opts.komi),
@@ -485,7 +492,7 @@ export async function analyzeWithLeela(opts: {
 }): Promise<AnalyzeResult | null> {
   const exe = leelaExe()
   const weights = leelaWeights()
-  if (!existsSync(exe) || !existsSync(weights)) return null
+  if (!engineAvailable('leela')) return null
 
   const commands = [
     ...boardCommands(opts.moves, opts.boardSize, opts.komi),
